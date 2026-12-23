@@ -1,0 +1,190 @@
+// Command levels is a puffsy Module that gives members XP for taking part.
+// Chatting and reacting earn XP, enough XP reaches the next level, and
+// levels announces it. /levels rank shows a member's card and
+// /levels leaderboard everyone's standing.
+package main
+
+import (
+	"math/rand/v2"
+	"time"
+
+	"github.com/trevorphillipscoding/puffsy-sdk/puffsy"
+)
+
+// A message earns a random amount of XP from chatLeast to chatMost.
+const (
+	chatLeast = 15
+	chatMost  = 25
+)
+
+// Module is this Module's manifest and handlers. puffsy reads the manifest
+// from the built .wasm; the tests load the same value through sdktest.
+var Module = &puffsy.Module{
+	Command: puffsy.Command{
+		Name:        "levels",
+		Description: "XP and levels",
+		Subcommands: []puffsy.Subcommand{{
+			Name:        "rank",
+			Description: "Show your level, XP and rank, or someone else's",
+			Options: []puffsy.Option{{
+				Name:        "member",
+				Description: "Whose rank to show (yours if you leave it out)",
+				Type:        puffsy.User,
+			}},
+			Handler: rank,
+		}, {
+			Name:        "leaderboard",
+			Description: "Show who has the most XP",
+			Handler:     leaderboard,
+		}},
+	},
+	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SendMessages},
+	Budgets:      puffsy.Budgets{Messages: 120},
+	Events: puffsy.Events{
+		MessageSend: chatted,
+		ReactionAdd: reacted,
+		MemberJoin:  joined,
+		MemberLeave: left,
+	},
+	Settings: []puffsy.Setting{
+		{
+			Name:        "announce",
+			Label:       "Where to announce",
+			Description: "Where to say that a member reached a new level",
+			Type:        puffsy.ChoiceSetting,
+			Options:     []string{whereItHappened, oneChannel, off},
+			Default:     puffsy.DefaultChoice(whereItHappened),
+		},
+		{
+			Name:        "channel",
+			Label:       "Channel",
+			Description: "The channel to announce in, when you pick One channel",
+			Type:        puffsy.ChannelSetting,
+		},
+		{
+			Name:        "message",
+			Label:       "Message",
+			Description: "You can use {member}, {name}, {level}, {xp} and {role}",
+			Type:        puffsy.StringSetting,
+			Default:     puffsy.DefaultString("🎉 {member} reached **level {level}**!"),
+		},
+		{
+			Name:        "rate",
+			Label:       "XP rate",
+			Description: "How much of the usual XP members earn, as a percentage; 0 pauses XP (0 to 1000)",
+			Type:        puffsy.IntegerSetting,
+			Default:     puffsy.DefaultInteger(100),
+		},
+		{
+			Name:        "cooldown",
+			Label:       "Cooldown",
+			Description: "Seconds before the same activity earns a member XP again (0 to 3600)",
+			Type:        puffsy.IntegerSetting,
+			Default:     puffsy.DefaultInteger(60),
+		},
+		{
+			Name:        "reaction-received",
+			Label:       "XP for a reaction received",
+			Description: "What a reaction earns the message's author (0 to 100)",
+			Type:        puffsy.IntegerSetting,
+			Default:     puffsy.DefaultInteger(10),
+		},
+		{
+			Name:        "reacting",
+			Label:       "XP for reacting",
+			Description: "What a reaction earns the member who reacts (0 to 100)",
+			Type:        puffsy.IntegerSetting,
+			Default:     puffsy.DefaultInteger(3),
+		},
+	},
+	Collections: []puffsy.Collection{{
+		// One document per member who has earned XP, keyed by the member's
+		// ID; xp.go says what's in it.
+		Name:         "members",
+		Indexes:      []puffsy.Index{{Field: "standing", Type: puffsy.StringField}},
+		MemberFields: []string{"member"},
+	}},
+	OnComponent: turnPage,
+}
+
+// caller is what levels needs of any handler.
+type caller interface {
+	announcer
+	Settings() (*puffsy.Settings, error)
+	Collection(name string) *puffsy.Documents
+	Now() time.Time
+}
+
+// settings are the Settings, each number held to its range.
+type settings struct {
+	*puffsy.Settings
+	rate     int64 // a percentage
+	cooldown int64 // in seconds
+	received int64 // XP for a reaction received
+	reacting int64 // XP for reacting
+}
+
+func readSettings(c caller) (settings, error) {
+	s, err := c.Settings()
+	if err != nil {
+		return settings{}, err
+	}
+	return settings{
+		Settings: s,
+		rate:     clamped(s, "rate", 0, 1000),
+		cooldown: clamped(s, "cooldown", 0, 3600),
+		received: clamped(s, "reaction-received", 0, 100),
+		reacting: clamped(s, "reacting", 0, 100),
+	}, nil
+}
+
+// chatted gives a message's author XP.
+func chatted(e *puffsy.Event, m *puffsy.MessageSend) error {
+	if m.Bot || m.Webhook {
+		return nil
+	}
+	s, err := readSettings(e)
+	if err != nil {
+		return err
+	}
+	return earn(e, s, gain{
+		member:   m.AuthorID,
+		username: m.Username,
+		by:       chatting,
+		xp:       chatLeast + rand.Int64N(chatMost-chatLeast+1),
+		message:  m.MessageID,
+		where:    m.ChannelID,
+	})
+}
+
+// reacted gives XP to the author of the message reacted to, and to whoever
+// reacted. Nobody earns anything from their own reaction to their own
+// message.
+func reacted(e *puffsy.Event, r *puffsy.ReactionAdd) error {
+	if r.Bot || r.MemberID == r.MessageAuthorID {
+		return nil
+	}
+	s, err := readSettings(e)
+	if err != nil {
+		return err
+	}
+	if r.MessageAuthorID != 0 {
+		err = earn(e, s, gain{member: r.MessageAuthorID, by: beingReactedTo, xp: s.received, where: r.ChannelID})
+	}
+	// One member's failure doesn't cost the other their XP.
+	if err2 := earn(e, s, gain{member: r.MemberID, username: r.Username, by: reacting, xp: s.reacting, where: r.ChannelID}); err == nil {
+		err = err2
+	}
+	return err
+}
+
+// joined puts a member who came back on the leaderboard again.
+func joined(e *puffsy.Event, j *puffsy.MemberJoin) error { return setGone(e, j.MemberID, false) }
+
+// left takes a member who left off the leaderboard. Their XP is kept.
+func left(e *puffsy.Event, l *puffsy.MemberLeave) error { return setGone(e, l.MemberID, true) }
+
+func init() { puffsy.Register(Module) }
+
+// main is never called: puffsy runs the Module through its exports.
+func main() {}
