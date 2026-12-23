@@ -409,3 +409,26 @@ func TestOldProblemsAndRemovedRewardsProblemsAreGone(t *testing.T) {
 		t.Errorf("with the reward removed the Page shows %q", got)
 	}
 }
+
+func TestARewardReachedInVoice(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{1: bronze})
+	untilTheClockSays(h, 12)
+	h.AddChannel(booth)
+	hasXP(t, h, ada, 90)
+	hasXP(t, h, grace, 90)
+	joins(t, h, booth, ada, grace)
+	h.TimePasses(3 * time.Minute)
+
+	// grace leaves the Server from voice, and puffsy hears of that first.
+	h.RemoveMember(grace)
+	ok(t, h.DeliverMemberLeave(puffsy.MemberLeave{MemberID: grace}))
+	r := hangsUp(t, h, grace)
+	if len(r.RoleChanges) != 1 || r.RoleChanges[0] != (sdktest.RoleChange{MemberID: ada, RoleID: bronze, Added: true}) {
+		t.Errorf("got role changes %+v, want only ada's", r.RoleChanges)
+	}
+	if got := problems(t, h); got != nil {
+		t.Errorf("the Page shows %q because grace left", got)
+	}
+	h.AddMember(grace)
+	expectChanges(t, "grace coming back", ok(t, h.DeliverMemberJoin(puffsy.MemberJoin{MemberID: grace})), "+301")
+}

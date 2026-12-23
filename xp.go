@@ -16,7 +16,8 @@ import (
 //   - xp, all they've earned;
 //   - gone, set while they're not in the Server;
 //   - <activity>_at, when each activity last earned them XP, in Unix
-//     milliseconds, for its cooldown;
+//     milliseconds, for its cooldown (voice has a daily limit instead: see
+//     voice.go);
 //   - last_message, the last message that earned them XP;
 //   - rewarded, which reward role they were last given (see followLevel);
 //   - standing, their place on the leaderboard (see place). Only members on
@@ -38,13 +39,15 @@ func levelAt(xp int64) (level, into int64) {
 	return level, xp
 }
 
-// activity is something that earns XP. Each has its own cooldown.
+// activity is something that earns XP. Each has its own cooldown, but for
+// talking.
 type activity string
 
 const (
 	chatting       activity = "chatting"
 	reacting       activity = "reacting"
 	beingReactedTo activity = "reacted_to"
+	talking        activity = "talking"
 )
 
 // gain is XP a member may be about to earn.
@@ -55,6 +58,15 @@ type gain struct {
 	xp       int64     // before the XP rate
 	message  puffsy.ID // the message that earned it, or 0; one that's delivered twice counts once
 	where    puffsy.ID // the channel it happened in
+
+	// leaving is set when they may have left the Server. They earn it all the
+	// same, but it doesn't put them back on the leaderboard.
+	leaving bool
+
+	// count is for an activity with a limit of its own, instead of xp and the
+	// cooldown. It returns the XP, before the XP rate, and records in the
+	// member's document what it counted.
+	count func(*puffsy.Document) int64
 }
 
 // errNothing stops a change that wouldn't change anything.
@@ -63,8 +75,8 @@ var errNothing = errors.New("nothing to change")
 // earn gives a member the XP they gained, at the Server's XP rate, unless
 // the activity's cooldown isn't over. Every activity earns through here.
 func earn(c caller, s settings, g gain) error {
-	xp := (g.xp*s.rate + 50) / 100 // to the nearest whole XP
-	if xp <= 0 {
+	xp := s.atRate(g.xp)
+	if g.count == nil && xp == 0 {
 		return nil
 	}
 	now := c.Now().UnixMilli()
@@ -74,8 +86,15 @@ func earn(c caller, s settings, g gain) error {
 			// An Event doesn't say whether the author is a bot, or still here.
 			return errNothing
 		}
-		if last, ok := doc.Int(at); ok && now-last < s.cooldown*1000 {
-			return errNothing
+		if g.count != nil {
+			if xp = s.atRate(g.count(doc)); xp == 0 {
+				return errNothing
+			}
+		} else {
+			if last, ok := doc.Int(at); ok && now-last < s.cooldown*1000 {
+				return errNothing
+			}
+			doc.SetInt(at, now)
 		}
 		if g.message != 0 {
 			if last, _ := doc.Int("last_message"); last == int64(g.message) {
@@ -83,12 +102,16 @@ func earn(c caller, s settings, g gain) error {
 			}
 			doc.SetInt("last_message", int64(g.message))
 		}
-		doc.SetInt(at, now)
-		doc.Unset("gone") // they're here, even if their return was missed
+		if !g.leaving {
+			doc.Unset("gone") // they're here, even if their return was missed
+		}
 		setXP(doc, xpIn(doc)+xp)
 		return nil
 	})
 }
+
+// atRate is XP at the Server's XP rate, to the nearest whole XP.
+func (s settings) atRate(xp int64) int64 { return max((xp*s.rate+50)/100, 0) }
 
 // changeXP stores a change to a member's XP and then does what follows from
 // it. Every change goes through here. change sets the XP with setXP, or
