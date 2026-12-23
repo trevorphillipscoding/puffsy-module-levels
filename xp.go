@@ -39,6 +39,15 @@ func levelAt(xp int64) (level, into int64) {
 	return level, xp
 }
 
+// xpFor is the least XP that reaches level.
+func xpFor(level int64) int64 {
+	var xp int64
+	for l := range level {
+		xp += toNext(l)
+	}
+	return xp
+}
+
 // activity is something that earns XP. Each has its own cooldown, but for
 // talking.
 type activity string
@@ -81,7 +90,8 @@ func earn(c caller, s settings, g gain) error {
 	}
 	now := c.Now().UnixMilli()
 	at := string(g.by) + "_at"
-	return changeXP(c, s, g.member, g.username, g.where, func(doc *puffsy.Document) error {
+	ch := xpChange{member: g.member, username: g.username, by: g.by, where: g.where}
+	return changeXP(c, s, ch, func(doc *puffsy.Document) error {
 		if _, onBoard := doc.String("standing"); g.by == beingReactedTo && !onBoard {
 			// An Event doesn't say whether the author is a bot, or still here.
 			return errNothing
@@ -113,15 +123,26 @@ func earn(c caller, s settings, g gain) error {
 // atRate is XP at the Server's XP rate, to the nearest whole XP.
 func (s settings) atRate(xp int64) int64 { return max((xp*s.rate+50)/100, 0) }
 
+// xpChange is a change to a member's XP. Whoever makes it says who, how and
+// where; changeXP fills in the rest once it's stored.
+type xpChange struct {
+	member   puffsy.ID
+	username string    // "" when unknown
+	by       activity  // "" when a Server Admin changed it, which isn't daily XP
+	where    puffsy.ID // the channel it happened in, or 0 to announce nothing
+
+	before, after int64            // their XP
+	doc           *puffsy.Document // their document, as stored
+}
+
 // changeXP stores a change to a member's XP and then does what follows from
 // it. Every change goes through here. change sets the XP with setXP, or
 // returns errNothing to leave the document as it was; it may run more than
-// once. where is the channel it happened in, or 0 to announce nothing.
-func changeXP(c caller, s settings, member puffsy.ID, username string, where puffsy.ID, change func(*puffsy.Document) error) error {
-	var before int64
-	doc, err := c.Collection("members").Update(member.String(), func(doc *puffsy.Document) error {
-		before = xpIn(doc)
-		doc.SetMember("member", member)
+// once.
+func changeXP(c caller, s settings, ch xpChange, change func(*puffsy.Document) error) error {
+	doc, err := c.Collection("members").Update(ch.member.String(), func(doc *puffsy.Document) error {
+		ch.before = xpIn(doc)
+		doc.SetMember("member", ch.member)
 		return change(doc)
 	})
 	if err == errNothing {
@@ -130,22 +151,19 @@ func changeXP(c caller, s settings, member puffsy.ID, username string, where puf
 	if err != nil {
 		return err
 	}
-	xpChanged(c, s, xpChange{member: member, username: username, before: before, after: xpIn(doc), where: where, doc: doc})
+	ch.after, ch.doc = xpIn(doc), doc
+	xpChanged(c, s, ch)
 	return nil
-}
-
-// xpChange is a change to a member's XP that has been stored.
-type xpChange struct {
-	member        puffsy.ID
-	username      string // "" when unknown
-	before, after int64  // their XP
-	where         puffsy.ID
-	doc           *puffsy.Document // their document, as stored
 }
 
 // xpChanged does what follows from a member's new XP. The XP is stored and
 // stands, so a problem in here is logged and never returned.
 func xpChanged(c caller, s settings, ch xpChange) {
+	if ch.by != "" {
+		if err := addToday(c, ch.by, ch.after-ch.before); err != nil {
+			_ = c.Log("couldn't count today's XP: " + err.Error())
+		}
+	}
 	rewarded, _ := ch.doc.String("rewarded")
 	given := followLevel(c, ch.member, ch.after, rewarded)
 	was, _ := levelAt(ch.before)
