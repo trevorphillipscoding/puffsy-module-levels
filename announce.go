@@ -74,11 +74,11 @@ func nameOf(c announcer, member puffsy.ID, username string) string {
 }
 
 // plain is text a member chose, written so that Discord shows it as it is:
-// it formats nothing and mentions nobody.
+// it formats and links nothing, and mentions nobody.
 func plain(text string) string {
 	var b strings.Builder
 	for _, r := range text {
-		if strings.ContainsRune("\\*_~`|[]<>#", r) {
+		if strings.ContainsRune("\\*_~`|<>[]()#-", r) {
 			b.WriteByte('\\')
 		}
 		b.WriteRune(r)
@@ -86,7 +86,7 @@ func plain(text string) string {
 			b.WriteRune('\u200b') // a zero-width space, which breaks a mention
 		}
 	}
-	return b.String()
+	return strings.ReplaceAll(b.String(), "://", `\://`) // which would make a link
 }
 
 // cut is text held to most characters, ending in … when some are missing.

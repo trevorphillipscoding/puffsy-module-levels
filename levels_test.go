@@ -639,6 +639,25 @@ func TestANameCantFormatPingOrFillIn(t *testing.T) {
 	}
 }
 
+func TestANameIsWrittenAsItIs(t *testing.T) {
+	h := levels(t)
+	h.SetMember(puffsy.ServerMember{ID: ada, DisplayName: "- # (ada) https://example.com"})
+	if got, want := announces(t, h, "{name}"), `\- \# \(ada\) https\://example.com`; got != want {
+		t.Errorf("got %q, want %q, which formats and links nothing", got, want)
+	}
+}
+
+func TestABlankAnnouncementIsLeftOut(t *testing.T) {
+	h := levels(t)
+	if err := h.SetString("message", " {role} "); err != nil { // no role comes with this level
+		t.Fatal(err)
+	}
+	hasXP(t, h, ada, 95)
+	if r := reacts(t, h, grace, ada); len(r.Messages) != 0 || len(r.Logs) != 0 {
+		t.Errorf("got %+v, want nothing sent and nothing to log", r)
+	}
+}
+
 func TestANameThatCantBeLookedUp(t *testing.T) {
 	h := levels(t)
 	h.RemoveMember(ada)
