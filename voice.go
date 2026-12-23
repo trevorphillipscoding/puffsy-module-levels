@@ -15,7 +15,8 @@ import (
 //   - channel, the voice channel they're in;
 //   - active_in, the same channel, only while they take part. A change looks
 //     up two others by it, however full the channel is;
-//   - since, when their stretch began, in Unix milliseconds, if one runs.
+//   - since, when their stretch began, in Unix milliseconds, if one runs;
+//   - doubted, only while a correction doubts that stretch.
 //
 // The document "correction" there isn't a member's. It holds when the last
 // correction finished (at, in Unix milliseconds) and the AFK channel it saw
@@ -40,6 +41,10 @@ func setVoice(doc *puffsy.Document, s voiceState) {
 	if !s.Since.IsZero() {
 		doc.SetInt("since", s.Since.UnixMilli())
 	}
+	doc.Unset("doubted")
+	if s.Doubted {
+		doc.SetBool("doubted", true)
+	}
 }
 
 // voiceIn reads it back: the zero voiceState from an empty document.
@@ -52,6 +57,7 @@ func voiceIn(doc *puffsy.Document) voiceState {
 	if since, ok := doc.Int("since"); ok {
 		s.Since = time.UnixMilli(since)
 	}
+	s.Doubted, _ = doc.Bool("doubted")
 	return s
 }
 
@@ -122,8 +128,12 @@ func moved(e *puffsy.Event, v *puffsy.VoiceChange) error {
 	return err
 }
 
-// voiceBatch is the name of the batch that goes on with a big correction.
-const voiceBatch = "voice"
+// voiceBatch is the name of the batch that goes on with a correction. Its
+// cursor is empty for more of the first look, and lookAgain for the second.
+const (
+	voiceBatch = "voice"
+	lookAgain  = "again"
+)
 
 // voiceWrites is the most documents one step of a correction writes, well
 // within the host calls one run may make.
@@ -132,11 +142,11 @@ const voiceWrites = 500
 // correctVoice corrects the picture every hour, since some changes never
 // arrive, and nor does anyone who was in voice already at install.
 func correctVoice(f *puffsy.Firing) error {
-	more, err := correctSome(f)
-	if err != nil || !more {
+	next, done, err := correctSome(f, "")
+	if err != nil || done {
 		return err
 	}
-	return f.StartBatch(voiceBatch, "")
+	return f.StartBatch(voiceBatch, next)
 }
 
 // goOn runs a step of a batch. Each step of a correction looks again at
@@ -145,45 +155,47 @@ func goOn(b *puffsy.Batch) (next string, done bool, err error) {
 	if b.Name != voiceBatch {
 		return "", true, nil
 	}
-	more, err := correctSome(b)
-	return "", !more, err
+	return correctSome(b, b.Cursor)
 }
 
 // correctSome makes the picture match who's in voice now, or a good part of
-// it when there's more to write than one run should.
+// it when there's more to write than one run should. A step of a batch
+// waits its turn behind every Event already in the queue, so the second look
+// comes after any departure the first was ahead of.
 func correctSome(c interface {
 	caller
 	VoiceNow() (*puffsy.VoiceNow, error)
-}) (more bool, err error) {
+}, cursor string) (next string, done bool, err error) {
 	now, err := c.VoiceNow()
 	if puffsy.IsCode(err, puffsy.CodeUnavailable) {
-		return false, nil // not the same as nobody: leave it for the next hour
+		return "", true, nil // not the same as nobody: leave it for the next hour
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	clock, err := voiceClockNow(c)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	kept, err := everyoneKept(c)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 
-	out := voiceCorrected(kept, now, clock)
-	if len(out.Gone)+len(out.Keep) > voiceWrites {
-		more = true
+	again := cursor == lookAgain
+	out := voiceCorrected(kept, now, clock, again)
+	more := len(out.Gone)+len(out.Keep) > voiceWrites
+	if more {
 		out.Gone = out.Gone[:min(len(out.Gone), voiceWrites)]
 		out.Keep = out.Keep[:min(len(out.Keep), voiceWrites-len(out.Gone))]
 	}
-	if err := storeVoice(c, out); err != nil || more {
-		return more, err
+	if err := storeVoice(c, out); err != nil || more || again {
+		return cursor, !more, err
 	}
 	doc := puffsy.NewDocument(correction)
 	doc.SetInt("at", clock.At.UnixMilli())
 	doc.SetString("afk", now.AFKChannelID.String())
-	return false, c.Collection("in_voice").Put(doc)
+	return lookAgain, !out.Again, c.Collection("in_voice").Put(doc)
 }
 
 // everyoneKept is everyone the Module thinks is in voice.

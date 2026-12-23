@@ -31,6 +31,9 @@ type voiceState struct {
 	Channel puffsy.ID // zero: not in voice
 	Active  bool      // they take part: not muted, deafened or AFK
 	Since   time.Time // when their stretch began, or zero while none runs
+	// Doubted is whether a correction found that their stretch has ended,
+	// and it isn't settled yet whether the Event that says so is on its way.
+	Doubted bool
 }
 
 // voiceClock is when something is happening, and what's known by then.
@@ -46,6 +49,9 @@ type voiceOutcome struct {
 	Keep  []voiceState   // store these, replacing what's kept about them
 	Gone  []puffsy.ID    // forget these: they aren't in voice
 	Ended []voiceStretch // credit these
+	// Again is whether a correction has to look again, in a run of its own:
+	// see voiceCorrected.
+	Again bool
 }
 
 // voiceStretch is time that counts.
@@ -89,6 +95,9 @@ func voiceChanged(v *puffsy.VoiceChange, was voiceState, others []voiceState, cl
 			v.SelfMuted || v.SelfDeafened || v.ModeratorMuted || v.ModeratorDeafened),
 		Since: was.Since,
 	}
+	// A change of theirs explains the doubt. Hearing what's known already
+	// doesn't.
+	is.Doubted = was.Doubted && is.Channel == was.Channel && is.Active == was.Active
 	active := map[puffsy.ID]int{} // how many take part in each channel, now
 	if is.Active {
 		active[is.Channel]++
@@ -126,21 +135,33 @@ func (out *voiceOutcome) settle(s *voiceState, active map[puffsy.ID]int, clock v
 	case counts && s.Since.IsZero():
 		s.Since = clock.At
 	case !counts && !s.Since.IsZero():
-		if stretch, ok := s.soFar(clock); ok {
+		if stretch, ok := s.running(clock); ok {
 			out.Ended = append(out.Ended, stretch)
 		}
-		s.Since = time.Time{}
+		s.Since, s.Doubted = time.Time{}, false
 	}
 }
 
 // voiceCorrected makes the picture match who's in voice now, for changes the
 // Module never heard of. kept is everyone it keeps. A stretch goes on only
 // for someone who's still where they were and still has company. Any other
-// ended when nobody was listening, so it earns nothing, and Ended is empty.
+// has ended, but the Event that says so may be waiting in the Install's
+// queue, since VoiceNow is ahead of it. So a correction looks twice:
+//
+//   - The first look, with again false, only doubts such a stretch. Its
+//     Event still credits it. When the outcome says Again, look again, in a
+//     run that's queued after this one: a step of a batch.
+//   - By the second look, with again true, every Event that was waiting has
+//     been handled. A stretch still doubted ended when nobody was listening,
+//     so it earns nothing. One that ended since the first look is left alone,
+//     for its own Event may be waiting now.
+//
+// A first look settles nothing, so it does no harm when it's repeated, and
+// neither does a second look. Ended is always empty.
 //
 // Don't call it when VoiceNow is unavailable: that isn't the same as nobody
 // being in voice.
-func voiceCorrected(kept []voiceState, now *puffsy.VoiceNow, clock voiceClock) voiceOutcome {
+func voiceCorrected(kept []voiceState, now *puffsy.VoiceNow, clock voiceClock, again bool) voiceOutcome {
 	was := make(map[puffsy.ID]voiceState, len(kept))
 	for _, s := range kept {
 		was[s.Member] = s
@@ -167,9 +188,14 @@ func voiceCorrected(kept []voiceState, now *puffsy.VoiceNow, clock voiceClock) v
 	for _, s := range in {
 		before := was[s.Member]
 		delete(was, s.Member)
-		if s.Active && active[s.Channel] > 1 {
+		company := s.Active && active[s.Channel] > 1
+		goesOn := company && before.Channel == s.Channel
+		if out.waits(before, goesOn, clock, again) {
+			continue
+		}
+		if company {
 			s.Since = clock.At
-			if _, ok := before.soFar(clock); ok && before.Channel == s.Channel {
+			if _, ok := before.running(clock); ok && goesOn && !before.Doubted {
 				s.Since = before.Since
 			}
 		}
@@ -178,16 +204,43 @@ func voiceCorrected(kept []voiceState, now *puffsy.VoiceNow, clock voiceClock) v
 		}
 	}
 	for _, s := range kept { // in order, unlike the map
-		if _, left := was[s.Member]; left {
+		if _, left := was[s.Member]; left && !out.waits(s, false, clock, again) {
 			out.Gone = append(out.Gone, s.Member)
 		}
 	}
 	return out
 }
 
+// waits is whether a correction leaves s as it is, for an Event that may
+// still come, and notes the doubt. goesOn is whether s's stretch would go on
+// by who's in voice now.
+func (out *voiceOutcome) waits(s voiceState, goesOn bool, clock voiceClock, again bool) bool {
+	if _, ok := s.running(clock); !ok || goesOn && !s.Doubted {
+		return false
+	}
+	if again {
+		return !s.Doubted
+	}
+	if !s.Doubted {
+		s.Doubted = true
+		out.Keep = append(out.Keep, s)
+	}
+	out.Again = true
+	return true
+}
+
 // soFar is the stretch s has running, as if it ended now, and false when
-// there's none or it's gone too long without being confirmed.
+// there's none, or it's in doubt, or it's gone too long without being
+// confirmed.
 func (s voiceState) soFar(clock voiceClock) (voiceStretch, bool) {
+	if s.Doubted {
+		return voiceStretch{}, false
+	}
+	return s.running(clock)
+}
+
+// running is soFar, for a stretch in doubt too.
+func (s voiceState) running(clock voiceClock) (voiceStretch, bool) {
 	confirmed := s.Since
 	if clock.Checked.After(confirmed) {
 		confirmed = clock.Checked
@@ -199,7 +252,8 @@ func (s voiceState) soFar(clock voiceClock) (voiceStretch, bool) {
 }
 
 func (s voiceState) same(o voiceState) bool {
-	return s.Member == o.Member && s.Channel == o.Channel && s.Active == o.Active && s.Since.Equal(o.Since)
+	return s.Member == o.Member && s.Channel == o.Channel && s.Active == o.Active &&
+		s.Since.Equal(o.Since) && s.Doubted == o.Doubted
 }
 
 // takesPart is whether someone in channel takes part. silent is whether
