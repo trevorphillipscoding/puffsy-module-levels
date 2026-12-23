@@ -4,7 +4,7 @@ A puffsy Module that gives your members XP for taking part. Chatting, reacting a
 
 > 🎉 @ada reached **level 5**!
 
-`/levels rank` shows a member's card, and `/levels leaderboard` who has the most XP.
+`/levels rank` shows a member's card, and `/levels leaderboard` who has the most XP. On the Dashboard, its [Pages](#pages) show Server Admins the XP earned each day, and let them change a member's XP or level and pick the reward roles.
 
 ## Install
 
@@ -19,10 +19,12 @@ puffsy asks you to consent to five Capabilities:
 - **See messages**, so it hears when a message is sent or a reaction is added. It never asks to read messages, so it can't see what they say;
 - **See members**, so the card can show a name and avatar, the leaderboard drops members who leave, and it knows which reward roles a member holds;
 - **See voice**, so it can count time in voice. It sees who's in which voice channel and who's muted or deafened, and never hears what's said;
-- **Send messages**, so it can announce new levels. Each announcement counts toward its messages Budget, 120 an hour;
+- **Send messages**, so it can announce new levels. Each announcement counts toward its messages Budget, 300 an hour, since everyone reaches the early levels in the first days. Answers to its Command don't;
 - **Manage roles**, so it can give and take reward roles. Its role changes Budget is 300 an hour, and swapping one role for another takes two.
 
-The prompt also names a Schedule, every hour at :00: levels checks then who's in voice, in case it missed someone coming or going.
+The prompt also shows its two Pages, *Leaderboard* and *Reward roles*, and its two Schedules. Every hour at :00 levels checks who's in voice, in case it missed someone coming or going, and every day at 04:00 server time it forgets old daily XP.
+
+Counting starts when you install it. Nothing from before counts, and time in voice may take up to an hour to start for people already there.
 
 ### Reward roles need a permission
 
@@ -40,20 +42,32 @@ To give reward roles, puffsy needs two things in Discord. Everything else works 
 
 Everyone in the channel sees both.
 
-## Reward roles
+## Pages
 
-On the Dashboard, the **Reward roles** Page lists the roles members get for reaching a level, with a form to add one and a button to remove it. There can be up to 25, one role per level and one level per role.
+Server Admins find both on the Dashboard, on the Server's Pages tab and on levels' Install page. Nobody else can open them.
+
+### Leaderboard
+
+- **Top members**: the 10 with the most XP, with their level. `/levels leaderboard` shows the rest.
+- **XP each day**: a line each for the XP members earned from chat, reactions and voice, over the last 30 days. Days are in the Server Timezone, and time in voice counts on the day its XP arrives. The XP is what members got, so the XP rate is in it.
+- **Change a member's XP or level**: adds, removes or sets either. Changing the level puts the member at its start, with just the XP that reaching it takes. Nobody goes below 0 XP, and levels stop at 1,000.
+
+A change from the form announces nothing and isn't in the chart. If you've set reward roles, the member's follows the new level right away. The form can't change bots, or members who have left.
+
+### Reward roles
+
+The Page lists the roles members get for reaching a level, with a form to add one and a button to remove it. There can be up to 25, one role per level and one level per role.
 
 - **Only the highest.** A member holds the highest reward they've reached. Reaching the next one swaps the roles, and losing levels swaps them back.
 - **Pick roles you give out no other way.** A reward role is levels' to give and take: a member who has one by hand or from another bot loses it if their level doesn't call for it. levels never touches a role that isn't a reward.
-- **Changes catch up.** After you add or remove a reward, each member's roles follow the next time they earn XP. A role that stops being a reward stays with whoever has it.
+- **Changes catch up.** After you add or remove a reward, each member's roles follow the next time their XP changes. A role that stops being a reward stays with whoever has it.
 - **Taken by hand.** If you take a reward from a member, it stays off until they reach another reward, the rewards change, or they leave and come back.
 - **Coming back.** Members who leave and return get their reward back.
-- **When puffsy can't.** The Page shows which role puffsy couldn't give or take in the last 7 days, and why. The member's XP counts all the same, and levels tries again the next time they earn some.
+- **When puffsy can't.** The Page shows which role puffsy couldn't give or take in the last 7 days, and why. The member's XP counts all the same, and levels tries again the next time it changes.
 
 ## Settings
 
-Set them with `/puffsy settings levels`, or on the Dashboard. A number outside its range counts as the nearest one allowed.
+Set them with `/puffsy settings module:levels`, or on the Dashboard. A number outside its range counts as the nearest one allowed.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -81,9 +95,9 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
 
 ## How levels works
 
-- **Chatting.** A message earns 15 to 25 XP, picked at random, at most once per cooldown.
+- **Chatting.** A message earns 15 to 25 XP, picked at random, at most once per cooldown. The notices Discord posts in a member's name, such as the one when they join, count too for now: puffsy doesn't tell them apart.
 - **Reacting.** A reaction earns the message's author 10 XP and the member reacting 3. Each has a cooldown of its own, apart from chatting's. Reacting to your own message earns nothing, and an author earns only once they're on the leaderboard, which their first message or reaction does. Taking a reaction off keeps the XP.
-- **Voice.** A minute in voice earns 10 XP, up to 120 minutes a day. Days are in UTC.
+- **Voice.** A minute in voice earns 10 XP, up to 120 minutes a day. For this limit, days are in UTC.
   - It counts while you and at least one other member are in the same channel, neither of you muted or deafened, by yourselves or a moderator. Bots are no company, and the Server's AFK channel never counts.
   - The XP arrives when that stretch ends: you leave, move, mute or deafen, or the last of your company does. Only its whole minutes count. The rank card's voice minutes include the stretch still running.
   - Voice has no cooldown.
@@ -93,7 +107,7 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
 - **Announcements.** Passing several levels at once makes one announcement. If puffsy can't post one, because the Budget is used up, puffsy is busy, or it may not post in that channel, it's dropped. The level still counts.
 - **Bots** and webhooks never earn anything.
 - **Members who leave** keep their XP but are off the leaderboard until they come back.
-- **From the install on.** Nothing from before levels was installed counts.
+- **While it's paused**, levels counts nothing, and doesn't catch up afterwards.
 
 ## What it stores
 
@@ -102,6 +116,7 @@ In your Server's Collections:
 - One document per member who has earned XP: their ID, their XP and place on the leaderboard, whether they've left, which reward role levels last gave them, when each activity last earned them XP, the ID of the last message that did, and the last day they earned XP in voice, with how many minutes.
 - One document per member in voice, deleted when they leave it: their ID, the channel, whether they're taking part, and since when that has counted.
 - When it last checked who's in voice, and the AFK channel's ID.
+- For each day, the XP the whole Server earned from chat, reactions and voice, with no member in it. Kept for 90 days.
 - Your reward roles, and the last problem with each: the role, what went wrong and when, but not whose role it was.
 
 It stores no names, no message text and no history of who was in voice. Members' IDs are declared as such, so puffsy can delete their documents when a member asks to be forgotten.
@@ -123,12 +138,14 @@ Pushing a `v*` tag runs the release workflow, which does the same, attests the b
 | `xp.go` | The XP curve, earning and storing XP, what follows from a new level, and the leaderboard's order. |
 | `voice.go` | Time in voice: who's there, crediting minutes, the daily limit and the hourly check. |
 | `voicerules.go` | The rules for which time in voice counts. It knows nothing about levels, so you can copy it with its tests. |
+| `days.go` | The XP earned each day: counting it, its chart, and forgetting it. |
 | `commands.go` | The rank card and the leaderboard. |
+| `leaderboard_page.go` | The Leaderboard Page, and its form. |
 | `rewards.go` | The reward roles, and making a member's roles follow their level. |
 | `reward_problems.go` | Giving and taking one role, and keeping what went wrong. |
 | `rewards_page.go` | The Reward roles Page. |
 | `announce.go` | Where and how a new level is announced. It knows nothing about levels, so you can copy it. |
-| `levels_test.go`, `rewards_test.go`, `voice_test.go` | Tests through `sdktest`. |
+| `levels_test.go`, `leaderboard_page_test.go`, `rewards_test.go`, `voice_test.go` | Tests through `sdktest`. |
 | `voicerules_test.go` | Tests of the voice rules alone. |
 | `Makefile` | `make release` runs the same steps as the release workflow. |
 | `.github/workflows/release.yml` | Builds, attests and publishes a Release when you push a tag. |
@@ -142,6 +159,8 @@ levels is an ordinary Module, with no powers other Modules lack. It's a worked e
 - **Voice without reading a full channel.** Someone's time in voice depends on who else is there, but only on whether anyone is. An index on the channel of those taking part finds two others, so a change costs about ten small host calls with 3 people in the channel or 300, and each member whose time ends with it a few more.
 - **Correcting a picture.** Voice changes can be missed, so an hourly Schedule compares what's stored with `VoiceNow`, in steps of a batch when there's a lot to write. When puffsy can't tell who's in voice, it leaves everything as it is.
 - **Store first, then announce.** The XP is stored before anything reaches Discord, and a failed announcement is logged rather than returned, so a refusal never costs or repeats XP.
-- **Roles that catch up.** A member's document notes which rewards their roles were last made to follow, and only once every change worked. While that's current, earning XP looks nobody up; when a change failed or the rewards changed, the next XP puts it right.
+- **Daily numbers.** One document a day, counted with `Increment` and keyed by the date in the Server Timezone, so the chart reads 30 documents at most, however busy the Server.
+- **A form that changes what Events also change.** The form goes through the same function as everything that earns XP, so roles follow without more code. It checks the member and the amount itself, and answers with a problem the Server Admin can act on.
+- **Roles that catch up.** A member's document notes which rewards their roles were last made to follow, and only once every change worked. While that's current, earning XP looks nobody up; when a change failed or the rewards changed, the next change to their XP puts it right.
 - **Text members chose.** `{name}` is escaped before it goes in a message, so a name can't format it or ping anyone.
 - **State in buttons.** The leaderboard's buttons carry the page and whoever ran the Command in their custom IDs, so nothing has to be stored for them.

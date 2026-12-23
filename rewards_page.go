@@ -44,7 +44,7 @@ func showRewards(v *puffsy.PageView) ([]puffsy.Block, error) {
 				puffsy.RoleField("role", "Role").Describe("It must sit below puffsy's own role").Required(),
 			},
 		}),
-		puffsy.Paragraph(puffsy.Text("Members' roles catch up the next time they earn XP. puffsy needs Discord's Manage Roles permission, and its own role must sit above every reward in Server Settings → Roles.")),
+		puffsy.Paragraph(puffsy.Text("Members' roles catch up the next time their XP changes. puffsy needs Discord's Manage Roles permission, and its own role must sit above every reward in Server Settings → Roles.")),
 	), nil
 }
 
