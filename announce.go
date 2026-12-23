@@ -29,14 +29,14 @@ type announcer interface {
 	Log(line string) error
 }
 
-// announce posts the "message" Setting about a member where the "announce"
-// and "channel" Settings say; where is the channel it happened in. username
-// may be empty. fill holds the Module's own placeholders, each followed by
-// its value.
+// announce posts text, which is the "message" Setting's, about a member
+// where the "announce" and "channel" Settings say; where is the channel it
+// happened in. username may be empty. fill holds the Module's own
+// placeholders, each followed by its value.
 //
 // An announcement that can't be posted is logged and dropped: whatever it's
 // about is stored already and stands.
-func announce(c announcer, s *puffsy.Settings, member puffsy.ID, username string, where puffsy.ID, fill ...string) {
+func announce(c announcer, s *puffsy.Settings, text string, member puffsy.ID, username string, where puffsy.ID, fill ...string) {
 	switch pick, _ := s.Choice("announce"); pick {
 	case off:
 		return
@@ -47,7 +47,6 @@ func announce(c announcer, s *puffsy.Settings, member puffsy.ID, username string
 		}
 		where = channel
 	}
-	text, _ := s.String("message") // has a default, so it's always there
 	fill = append(fill, "{member}", puffsy.Mention(member))
 	if strings.Contains(text, "{name}") {
 		fill = append(fill, "{name}", nameOf(c, member, username))

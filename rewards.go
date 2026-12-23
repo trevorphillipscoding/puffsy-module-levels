@@ -114,11 +114,11 @@ func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given pu
 	}
 	holds := func(role puffsy.ID) bool { return slices.Contains(m.Roles, role) }
 
-	done := true
+	done, without := true, false // without the reward they should have
 	if want.role != 0 && !holds(want.role) {
 		if err := c.AddRole(member, want.role); err != nil {
 			_ = c.Log("couldn't give a reward role: " + err.Error())
-			done = false
+			done, without = false, true
 		} else {
 			given = want.role
 		}
@@ -127,7 +127,7 @@ func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given pu
 		if r == want || !holds(r.role) {
 			continue
 		}
-		if !done && r.level < want.level {
+		if without && r.level < want.level {
 			continue // better the reward before than none
 		}
 		if err := c.RemoveRole(member, r.role); err != nil {
@@ -160,4 +160,38 @@ func giveBack(c caller, member puffsy.ID) error {
 		followLevel(c, member, xp, "") // leaving cost them every role
 	}
 	return nil
+}
+
+// roleMention shows a role by name. It pings nobody, since levels doesn't
+// ask to mention roles.
+func roleMention(role puffsy.ID) string { return "<@&" + role.String() + ">" }
+
+// announceLevel announces a new level, and the reward role given with it, if
+// any: a message that doesn't say {role} gets a sentence that does.
+func announceLevel(c caller, s settings, ch xpChange, level int64, given puffsy.ID) {
+	text, _ := s.String("message") // has a default, so it's always there
+	role := ""
+	if given != 0 {
+		role = roleMention(given)
+		if !strings.Contains(text, "{role}") {
+			text += " They earned {role}."
+		}
+	}
+	announce(c, s.Settings, text, ch.member, ch.username, ch.where,
+		"{level}", commas(level), "{xp}", commas(ch.after), "{role}", role)
+}
+
+// nextReward is the rank card's field for the next reward after a level, or
+// none when there isn't one.
+func nextReward(c caller, level int64) ([]puffsy.EmbedField, error) {
+	rs, err := readRewards(c)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rs.list {
+		if r.level > level {
+			return []puffsy.EmbedField{{Name: "Next reward", Value: roleMention(r.role) + " at level " + commas(r.level)}}, nil
+		}
+	}
+	return nil, nil
 }

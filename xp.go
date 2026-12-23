@@ -124,12 +124,11 @@ type xpChange struct {
 // stands, so a problem in here is logged and never returned.
 func xpChanged(c caller, s settings, ch xpChange) {
 	rewarded, _ := ch.doc.String("rewarded")
-	followLevel(c, ch.member, ch.after, rewarded)
+	given := followLevel(c, ch.member, ch.after, rewarded)
 	was, _ := levelAt(ch.before)
 	level, _ := levelAt(ch.after)
 	if level > was && ch.where != 0 {
-		announce(c, s.Settings, ch.member, ch.username, ch.where,
-			"{level}", commas(level), "{xp}", commas(ch.after), "{role}", "")
+		announceLevel(c, s, ch, level, given)
 	}
 }
 

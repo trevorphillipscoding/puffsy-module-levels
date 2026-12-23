@@ -241,3 +241,45 @@ func TestReturningMembersGetTheirRoleBack(t *testing.T) {
 	h.AddMember(7)
 	expectChanges(t, "someone new", ok(t, h.DeliverMemberJoin(puffsy.MemberJoin{MemberID: 7, Username: "new"})))
 }
+
+func TestTheAnnouncementNamesTheRewardGiven(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{1: bronze, 2: silver})
+	// ada goes from 95 XP to 105, which is level 1.
+	if got, want := announces(t, h, "{member} is level {level}!"), "<@42> is level 1! They earned <@&301>."; got != want {
+		t.Errorf("without {role} got %q, want %q", got, want)
+	}
+	h.SetMember(puffsy.ServerMember{ID: ada})
+	if got, want := announces(t, h, "{role} for {member}"), "<@&301> for <@42>"; got != want {
+		t.Errorf("with {role} got %q, want %q", got, want)
+	}
+
+	// Level 3 has no reward of its own.
+	if err := h.SetString("message", "Level {level} [{role}]"); err != nil {
+		t.Fatal(err)
+	}
+	hasXP(t, h, ada, 474)
+	chats(t, h, ada) // gives silver, on reaching level 3
+	h.TimePasses(time.Minute)
+	hasXP(t, h, ada, 769)
+	if r := chats(t, h, ada); len(r.Messages) != 1 || r.Messages[0].Content != "Level 4 []" {
+		t.Errorf("without a new reward got %+v", r.Messages)
+	}
+}
+
+func TestTheRankCardShowsTheNextReward(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze, 1000: silver})
+	hasXP(t, h, ada, 100)
+	if got := field(card(t, h, ada), "Next reward"); got != "<@&301> at level 5" {
+		t.Errorf("next reward is %q, want bronze's", got)
+	}
+	hasXP(t, h, ada, 1150)
+	if got := field(card(t, h, ada), "Next reward"); got != "<@&302> at level 1,000" {
+		t.Errorf("on reaching level 5 the next reward is %q, want silver's", got)
+	}
+	pressRemove(t, h, silver)
+	for _, f := range card(t, h, ada).Fields {
+		if f.Name == "Next reward" {
+			t.Errorf("with every reward reached the card shows %+v", f)
+		}
+	}
+}

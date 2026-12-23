@@ -56,16 +56,20 @@ func rank(i *puffsy.Interaction) error {
 		return err
 	}
 	level, into := levelAt(xp)
+	next, err := nextReward(i, level)
+	if err != nil {
+		return err
+	}
 	return i.ReplyWith(puffsy.Message{Embeds: []puffsy.Embed{{
 		Color:        lavender,
 		Author:       &puffsy.EmbedAuthor{Name: m.DisplayName},
 		ThumbnailURL: m.AvatarURL,
-		Fields: []puffsy.EmbedField{
+		Fields: append([]puffsy.EmbedField{
 			{Name: "Level", Value: commas(level), Inline: true},
 			{Name: "Rank", Value: place, Inline: true},
 			{Name: "XP", Value: commas(xp), Inline: true},
 			{Name: "Progress", Value: progress(level, into)},
-		},
+		}, next...),
 	}}})
 }
 
