@@ -283,3 +283,129 @@ func TestTheRankCardShowsTheNextReward(t *testing.T) {
 		}
 	}
 }
+
+// problems are the lines of the Page's table of what lately went wrong, as
+// in "give 301: why".
+func problems(t *testing.T, h *sdktest.Host) []string {
+	t.Helper()
+	list := table(t, h, "Role")
+	if list == nil {
+		return nil
+	}
+	var lines []string
+	for _, r := range list.Rows {
+		lines = append(lines, r.Cells[1].Text+" "+r.Cells[0].ID.String()+": "+r.Cells[2].Text)
+	}
+	return lines
+}
+
+func expectProblem(t *testing.T, h *sdktest.Host, start, why string) {
+	t.Helper()
+	got := problems(t, h)
+	if len(got) != 1 || !strings.HasPrefix(got[0], start) || !strings.Contains(got[0], why) {
+		t.Errorf("the Page's problems are %q, want one starting %q that says %q", got, start, why)
+	}
+}
+
+func TestARoleThatCantBeGivenShowsOnThePageAndXPStands(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	if got := problems(t, h); got != nil {
+		t.Errorf("before anything went wrong the Page shows %q", got)
+	}
+	h.LackPermission(puffsy.ManageRoles)
+	hasXP(t, h, ada, nearly5)
+	r := chats(t, h, ada)
+	expectChanges(t, "without the permission", r)
+	if len(r.Messages) != 1 || r.Messages[0].Content != "🎉 <@42> reached **level 5**!" {
+		t.Errorf("got %+v, want the level announced without a role", r.Messages)
+	}
+	if xpOf(t, h, ada) <= nearly5 {
+		t.Error("the message earned no XP")
+	}
+	expectProblem(t, h, "Give 301:", "Manage Roles")
+
+	h.GrantPermission(puffsy.ManageRoles)
+	h.TimePasses(time.Minute)
+	expectChanges(t, "once it's granted", chats(t, h, ada), "+301")
+	if got := problems(t, h); got != nil {
+		t.Errorf("once the role was given the Page still shows %q", got)
+	}
+}
+
+func TestARoleThatCantBeTakenShowsOnThePage(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze, 10: silver})
+	h.SetMember(puffsy.ServerMember{ID: ada, Roles: []puffsy.ID{silver, bronze}})
+	h.LackPermission(puffsy.ManageRoles)
+	hasXP(t, h, ada, level7)
+	expectChanges(t, "without the permission", chats(t, h, ada))
+	expectProblem(t, h, "Take 302:", "Manage Roles")
+}
+
+func TestAMemberKeepsTheirRewardWhenTheNextCantBeGiven(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze, 10: silver})
+	h.SetMember(puffsy.ServerMember{ID: ada, Roles: []puffsy.ID{bronze}})
+	h.LackPermission(puffsy.ManageRoles)
+	hasXP(t, h, ada, nearly10)
+	chats(t, h, ada)
+	expectProblem(t, h, "Give 302:", "Manage Roles") // and none about taking bronze
+}
+
+func TestRewardsPastTheBudgetComeLater(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{1: bronze})
+	for n := range 300 {
+		h.AddMember(puffsy.ID(5000 + n))
+		hasXP(t, h, puffsy.ID(5000+n), 200)
+		expectChanges(t, "within the Budget", chats(t, h, puffsy.ID(5000+n)), "+301")
+	}
+	hasXP(t, h, ada, 200)
+	expectChanges(t, "past it", chats(t, h, ada))
+	expectProblem(t, h, "Give 301:", "300 role changes")
+	h.TimePasses(time.Hour)
+	expectChanges(t, "an hour later", chats(t, h, ada), "+301")
+}
+
+func TestAMemberWhoCantBeLookedUpGetsTheirRoleLater(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	hasXP(t, h, ada, level7)
+	h.ForceBusy(1)
+	expectChanges(t, "while Discord is busy", chats(t, h, ada))
+	expectProblem(t, h, "Give 301:", "busy")
+	h.TimePasses(time.Minute)
+	expectChanges(t, "a minute later", chats(t, h, ada), "+301")
+}
+
+func TestARefusedRoleIsntTriedAgainAtOnce(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	hasXP(t, h, ada, level7)
+	// As when a role was deleted in Discord, which sdktest can't pretend.
+	doc := puffsy.NewDocument(bronze.String())
+	doc.SetInt("role", int64(bronze))
+	doc.SetBool("giving", true)
+	doc.SetString("code", puffsy.CodeInvalidRequest)
+	doc.SetInt("at", h.Now().UnixMilli())
+	if err := h.Collection("reward-problems").Put(doc); err != nil {
+		t.Fatal(err)
+	}
+	expectProblem(t, h, "Give 301:", "deleted")
+	expectChanges(t, "right after Discord refused", chats(t, h, ada))
+	h.TimePasses(10 * time.Minute)
+	expectChanges(t, "10 minutes later", chats(t, h, ada), "+301")
+}
+
+func TestOldProblemsAndRemovedRewardsProblemsAreGone(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	h.LackPermission(puffsy.ManageRoles)
+	hasXP(t, h, ada, level7)
+	chats(t, h, ada)
+	expectProblem(t, h, "Give 301:", "Manage Roles")
+	h.TimePasses(8 * 24 * time.Hour)
+	if got := problems(t, h); got != nil {
+		t.Errorf("8 days later the Page shows %q", got)
+	}
+	chats(t, h, ada)
+	expectProblem(t, h, "Give 301:", "Manage Roles")
+	pressRemove(t, h, bronze)
+	if got := problems(t, h); got != nil {
+		t.Errorf("with the reward removed the Page shows %q", got)
+	}
+}

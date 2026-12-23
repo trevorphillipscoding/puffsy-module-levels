@@ -9,13 +9,16 @@ import (
 )
 
 // showRewards draws the Reward roles Page: the rewards, each with a button
-// to remove it, and a form to add one.
+// to remove it, a form to add one, and what lately went wrong with them.
 func showRewards(v *puffsy.PageView) ([]puffsy.Block, error) {
 	rs, err := readRewards(v)
 	if err != nil {
 		return nil, err
 	}
-	var blocks []puffsy.Block
+	blocks, err := showProblems(v)
+	if err != nil {
+		return nil, err
+	}
 	if len(rs.list) == 0 {
 		blocks = append(blocks, puffsy.Paragraph(puffsy.Text("There are no reward roles yet. Add the first one below.")))
 	} else {
@@ -114,6 +117,9 @@ func removeReward(s *puffsy.PageSubmit) (puffsy.Submitted, error) {
 		return puffsy.Problems(puffsy.FormProblem("That reward was removed already.")), nil
 	}
 	if err != nil {
+		return puffsy.Submitted{}, err
+	}
+	if err := s.Collection(problemsCollection).Delete(s.Params["role"]); err != nil {
 		return puffsy.Submitted{}, err
 	}
 	return puffsy.Done("Reward removed."), nil

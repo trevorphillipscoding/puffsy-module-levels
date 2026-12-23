@@ -17,6 +17,10 @@ const (
 	chatMost  = 25
 )
 
+// roleChanges is the Budget of reward roles given and taken an hour. Swapping
+// one for another takes two.
+const roleChanges = 300
+
 // Module is this Module's manifest and handlers. puffsy reads the manifest
 // from the built .wasm; the tests load the same value through sdktest.
 var Module = &puffsy.Module{
@@ -39,7 +43,7 @@ var Module = &puffsy.Module{
 		}},
 	},
 	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SendMessages, puffsy.ManageRoles},
-	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: 300},
+	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: roleChanges},
 	Events: puffsy.Events{
 		MessageSend: chatted,
 		ReactionAdd: reacted,
@@ -106,6 +110,10 @@ var Module = &puffsy.Module{
 	}, {
 		// One document with all the reward roles; see rewards.go.
 		Name: rewardsCollection,
+	}, {
+		// The last problem with each reward role; see reward_problems.go.
+		Name:    problemsCollection,
+		Indexes: []puffsy.Index{{Field: "at", Type: puffsy.IntField}},
 	}},
 	Pages: []puffsy.Page{
 		{Name: "rewards", Title: "Reward roles", Handler: showRewards, Submit: changeRewards},

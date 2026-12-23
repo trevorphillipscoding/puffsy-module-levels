@@ -89,7 +89,7 @@ func (rs rewards) at(level int64) reward {
 // there's nothing to do, so earning XP rarely looks a member up. It's stored
 // only once every role is right, so whatever failed is tried again the next
 // time they earn XP. Their XP stands whatever happens, so a problem is
-// logged and never returned.
+// logged and noted for the Reward roles Page, never returned.
 func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given puffsy.ID) {
 	rs, err := readRewards(c)
 	if err != nil {
@@ -107,8 +107,8 @@ func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given pu
 	}
 	m, err := c.LookUpMember(member)
 	if err != nil {
-		if !puffsy.IsCode(err, puffsy.CodeNotAMember) {
-			_ = c.Log("couldn't look up a member for their reward role: " + err.Error())
+		if want.role != 0 && !puffsy.IsCode(err, puffsy.CodeNotAMember) {
+			noteProblem(c, want.role, true, err)
 		}
 		return 0
 	}
@@ -116,11 +116,10 @@ func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given pu
 
 	done, without := true, false // without the reward they should have
 	if want.role != 0 && !holds(want.role) {
-		if err := c.AddRole(member, want.role); err != nil {
-			_ = c.Log("couldn't give a reward role: " + err.Error())
-			done, without = false, true
-		} else {
+		if changeRole(c, member, want.role, true) {
 			given = want.role
+		} else {
+			done, without = false, true
 		}
 	}
 	for _, r := range rs.list {
@@ -130,8 +129,7 @@ func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given pu
 		if without && r.level < want.level {
 			continue // better the reward before than none
 		}
-		if err := c.RemoveRole(member, r.role); err != nil {
-			_ = c.Log("couldn't take a reward role: " + err.Error())
+		if !changeRole(c, member, r.role, false) {
 			done = false
 		}
 	}
