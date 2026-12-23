@@ -95,7 +95,7 @@ Pushing a `v*` tag runs the release workflow, which does the same, attests the b
 
 levels is an ordinary Module, with no powers other Modules lack. It's a worked example of:
 
-- **Counting on a busy Server.** Every message is an Event, so most of them cost two host calls: the Settings, and one document that says the cooldown isn't over.
+- **Counting on a busy Server.** Every message is an Event, so most of them cost three small host calls: the Settings, the time, and one document that says the cooldown isn't over.
 - **A leaderboard that can't tie.** A query sorts on one field and has no cursor. The indexed `standing` holds the XP and then the member's ID, padded so that text sorts as numbers. No two are alike, so paging can always carry on from the last one. Only members on the leaderboard have the field, so whoever left isn't found.
 - **Store first, then announce.** The XP is stored before anything reaches Discord, and a failed announcement is logged rather than returned, so a refusal never costs or repeats XP.
 - **Text members chose.** `{name}` is escaped before it goes in a message, so a name can't format it or ping anyone.

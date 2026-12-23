@@ -234,7 +234,7 @@ func TestAReactionEarnsBothMembersXPOnTheirOwnCooldowns(t *testing.T) {
 	expectXP(t, h, grace, 13)
 	chats(t, h, grace)
 	if xp := xpOf(t, h, grace); xp < 28 {
-		t.Errorf("grace has %d XP, want her message to earn too", xp)
+		t.Errorf("grace has %d XP, want their message to earn too", xp)
 	}
 
 	h.TimePasses(time.Minute)
@@ -356,7 +356,7 @@ func TestTheRankCard(t *testing.T) {
 	}
 	e := r.Reply.Embeds()[0]
 	if e.Author == nil || e.Author.Name != "Ada" || e.ThumbnailURL != "https://cdn.example.com/ada.png" {
-		t.Errorf("card is of %+v with avatar %q, want Ada and hers", e.Author, e.ThumbnailURL)
+		t.Errorf("card is of %+v with avatar %q, want Ada and their avatar", e.Author, e.ThumbnailURL)
 	}
 	if field(e, "XP") != "1,234" || field(e, "Rank") != "#2" {
 		t.Errorf("card's fields are %+v, want 1,234 XP and rank 2", e.Fields)
