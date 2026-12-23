@@ -95,8 +95,8 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
 
 ## How levels works
 
-- **Chatting.** A message earns 15 to 25 XP, picked at random, at most once per cooldown. The notices Discord posts in a member's name, such as the one when they join, count too for now: puffsy doesn't tell them apart.
-- **Reacting.** A reaction earns the message's author 10 XP and the member reacting 3. Each has a cooldown of its own, apart from chatting's. Reacting to your own message earns nothing, and an author earns only once they're on the leaderboard, which their first message or reaction does. Taking a reaction off keeps the XP.
+- **Chatting.** A message earns 15 to 25 XP, picked at random, at most once per cooldown. The messages Discord itself posts in a member's name, such as "ada joined the server", a boost or a pinned message, earn nothing.
+- **Reacting.** A reaction earns the message's author 10 XP and the member reacting 3. Each has a cooldown of its own, apart from chatting's. Reacting to your own message earns nothing, and an author earns only once they're on the leaderboard, which their first message or reaction does. Taking a reaction off keeps the XP. A reaction to a message Discord posted in a member's name counts as one to a message of theirs: Discord doesn't tell puffsy which it was.
 - **Voice.** A minute in voice earns 10 XP, up to 120 minutes a day. For this limit, days are in UTC.
   - It counts while you and at least one other member are in the same channel, neither of you muted or deafened, by yourselves or a moderator. Bots are no company, and the Server's AFK channel never counts.
   - The XP arrives when that stretch ends: you leave, move, mute or deafen, or the last of your company does. Only its whole minutes count. The rank card's voice minutes include the stretch still running.

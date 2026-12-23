@@ -198,9 +198,11 @@ func readSettings(c caller) (settings, error) {
 	}, nil
 }
 
-// chatted gives a message's author XP.
+// chatted gives a message's author XP. Discord's own system messages, such
+// as the one when a member joins, come in a member's name, but the member
+// didn't write them.
 func chatted(e *puffsy.Event, m *puffsy.MessageSend) error {
-	if m.Bot || m.Webhook {
+	if m.Bot || m.Webhook || m.System {
 		return nil
 	}
 	s, err := readSettings(e)

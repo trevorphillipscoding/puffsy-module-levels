@@ -210,6 +210,24 @@ func TestBotsAndWebhooksEarnNothing(t *testing.T) {
 	}
 }
 
+func TestDiscordsSystemMessagesEarnNothing(t *testing.T) {
+	h := levels(t)
+	set(t, h, "cooldown", 0)
+	chats(t, h, ada)
+	before := xpOf(t, h, ada)
+
+	// Discord says, in their names, that ada boosted the Server and grace
+	// joined it.
+	for i, member := range []puffsy.ID{ada, grace} {
+		ok(t, h.DeliverSystemMessage(puffsy.MessageSend{ChannelID: lounge, MessageID: 5000 + puffsy.ID(i), AuthorID: member, SentAt: h.Now()}))
+	}
+
+	expectXP(t, h, ada, before)
+	if got := board(t, h, ada); strings.Count(got, "<@") != 1 {
+		t.Errorf("leaderboard is %q, want only ada", got)
+	}
+}
+
 func TestABotsReactionEarnsTheAuthorNothing(t *testing.T) {
 	h := levels(t)
 	hasXP(t, h, ada, 100)
