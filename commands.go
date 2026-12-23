@@ -16,6 +16,9 @@ const (
 // pageSize is how many members a page of the leaderboard shows.
 const pageSize = 10
 
+// nobodyYet is what an empty leaderboard says, here and on its Page.
+const nobodyYet = "Nobody has earned any XP yet. Chat or react to get started."
+
 // pagePrefix starts the custom ID of the leaderboard's buttons. The page
 // to turn to follows, counting from 0, and then the ID of whoever ran the
 // Command, whose line stays marked whoever turns the page.
@@ -151,7 +154,7 @@ func leaderboardPage(c caller, page int, viewer puffsy.ID) (puffsy.Message, erro
 		if page > 0 {
 			return leaderboardPage(c, 0, viewer)
 		}
-		return nothingYet("Nobody has earned any XP yet. Chat or react to get started."), nil
+		return nothingYet(nobodyYet), nil
 	}
 	more := len(docs) > pageSize
 	if more {

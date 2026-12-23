@@ -107,7 +107,7 @@ func showProblems(v *puffsy.PageView) ([]puffsy.Block, error) {
 	return []puffsy.Block{
 		puffsy.Heading(2, puffsy.Text("Lately, puffsy couldn't do this")),
 		puffsy.Table([]string{"Role", "Couldn't", "Why", "When"}, rows...),
-		puffsy.Paragraph(puffsy.Text("levels tries again the next time the member earns XP. Their XP counts either way.")),
+		puffsy.Paragraph(puffsy.Text("levels tries again the next time the member's XP changes. It counts either way.")),
 	}, nil
 }
 

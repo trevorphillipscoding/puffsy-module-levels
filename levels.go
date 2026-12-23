@@ -17,6 +17,10 @@ const (
 	chatMost  = 25
 )
 
+// messages is the Budget of announcements an hour. A Server's first days are
+// the busiest, since everyone reaches the early levels.
+const messages = 300
+
 // roleChanges is the Budget of reward roles given and taken an hour. Swapping
 // one for another takes two.
 const roleChanges = 300
@@ -43,7 +47,7 @@ var Module = &puffsy.Module{
 		}},
 	},
 	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SeeVoice, puffsy.SendMessages, puffsy.ManageRoles},
-	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: roleChanges},
+	Budgets:      puffsy.Budgets{Messages: messages, RoleChanges: roleChanges},
 	Events: puffsy.Events{
 		MessageSend: chatted,
 		ReactionAdd: reacted,
@@ -137,11 +141,17 @@ var Module = &puffsy.Module{
 		// The last problem with each reward role; see reward_problems.go.
 		Name:    problemsCollection,
 		Indexes: []puffsy.Index{{Field: "at", Type: puffsy.IntField}},
+	}, {
+		// The XP earned each day; see days.go.
+		Name:    daysCollection,
+		Indexes: []puffsy.Index{{Field: "day", Type: puffsy.IntField}},
 	}},
 	Schedules: []puffsy.Schedule{
 		{Name: "voice", When: puffsy.Hourly(0), Handler: correctVoice},
+		{Name: "clear-up", When: puffsy.Daily(puffsy.At(4, 0)), Handler: clearUp},
 	},
 	Pages: []puffsy.Page{
+		{Name: "leaderboard", Title: "Leaderboard", Handler: showLeaderboard, Submit: changeMember},
 		{Name: "rewards", Title: "Reward roles", Handler: showRewards, Submit: changeRewards},
 	},
 	OnComponent: turnPage,
@@ -154,6 +164,7 @@ type caller interface {
 	Settings() (*puffsy.Settings, error)
 	Collection(name string) *puffsy.Documents
 	Now() time.Time
+	ServerTimezone() (string, error)
 	AddRole(member, role puffsy.ID) error
 	RemoveRole(member, role puffsy.ID) error
 }
