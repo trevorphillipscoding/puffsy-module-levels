@@ -1,6 +1,6 @@
 # puffsy-module-levels
 
-A puffsy Module that gives your members XP for taking part. Chatting and reacting earn XP, enough XP reaches the next level, and levels says so:
+A puffsy Module that gives your members XP for taking part. Chatting, reacting and talking in voice earn XP, enough XP reaches the next level, and levels says so:
 
 > 🎉 @ada reached **level 5**!
 
@@ -14,17 +14,20 @@ A Server Admin runs:
 /puffsy install github.com/trevorphillipscoding/puffsy-module-levels
 ```
 
-puffsy asks you to consent to three Capabilities:
+puffsy asks you to consent to four Capabilities:
 
 - **See messages**, so it hears when a message is sent or a reaction is added. It never asks to read messages, so it can't see what they say;
 - **See members**, so the card can show a name and avatar, and the leaderboard drops members who leave;
+- **See voice**, so it can count time in voice. It sees who's in which voice channel and who's muted or deafened, and never hears what's said;
 - **Send messages**, so it can announce new levels. Each announcement counts toward its messages Budget, 120 an hour.
+
+The prompt also names a Schedule, every hour at :00: levels checks then who's in voice, in case it missed someone coming or going.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/levels rank [member]` | Shows a card with your avatar, level, XP, rank and how far it is to the next level, or someone else's. Ranks past 1,000 show as "1,000+". |
+| `/levels rank [member]` | Shows a card with your avatar, level, XP, rank, how far it is to the next level and your voice minutes today, or someone else's. Ranks past 1,000 show as "1,000+". |
 | `/levels leaderboard` | Shows the members with the most XP, 10 at a time, with **Previous** and **Next** buttons. The line of whoever ran it is marked. |
 
 Everyone in the channel sees both.
@@ -35,13 +38,15 @@ Set them with `/puffsy settings levels`, or on the Dashboard. A number outside i
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Where to announce** | *Where it happened* announces a new level in the channel of the message or reaction that reached it, *One channel* always in the same channel, and *Off* nowhere. | Where it happened |
+| **Where to announce** | *Where it happened* announces a new level in the channel of the message or reaction that reached it, or in the voice channel's own chat, *One channel* always in the same channel, and *Off* nowhere. | Where it happened |
 | **Channel** | The channel for *One channel*. Until you pick one, *One channel* announces nothing. You can leave it unset otherwise, though `/puffsy list` mentions it. | unset |
 | **Message** | What an announcement says; see below. | `🎉 {member} reached **level {level}**!` |
 | **XP rate** | How much of the usual XP members earn, as a percentage from 0 to 1000. 200 doubles it, and 0 pauses XP. | 100 |
 | **Cooldown** | How many seconds pass before the same activity earns a member XP again, from 0 to 3600. | 60 |
 | **XP for a reaction received** | What a reaction earns the message's author, from 0 to 100. | 10 |
 | **XP for reacting** | What a reaction earns the member who reacts, from 0 to 100. | 3 |
+| **XP per voice minute** | What each minute in voice with others earns, from 0 to 100. | 10 |
+| **Voice minutes a day** | How many minutes in voice can earn a member XP each day, from 0 to 1440. | 120 |
 
 ### The message
 
@@ -59,6 +64,11 @@ Anything else in braces is left as you wrote it. A message that comes out longer
 
 - **Chatting.** A message earns 15 to 25 XP, picked at random, at most once per cooldown.
 - **Reacting.** A reaction earns the message's author 10 XP and the member reacting 3. Each has a cooldown of its own, apart from chatting's. Reacting to your own message earns nothing, and an author earns only once they're on the leaderboard, which their first message or reaction does. Taking a reaction off keeps the XP.
+- **Voice.** A minute in voice earns 10 XP, up to 120 minutes a day. Days are in UTC.
+  - It counts while you and at least one other member are in the same channel, neither of you muted or deafened, by yourselves or a moderator. Bots are no company, and the Server's AFK channel never counts.
+  - The XP arrives when that stretch ends: you leave, move, mute or deafen, or the last of your company does. Only its whole minutes count. The rank card's voice minutes include the stretch still running.
+  - Voice has no cooldown.
+  - levels can miss a change, such as while puffsy restarts, so it checks every hour who's in voice. A stretch that turns out to have ended unnoticed earns nothing, since nobody knows when it did. Nor does one that went unchecked for more than 3 hours, such as while levels was paused.
 - **The XP rate** applies to all of it, rounded to the nearest whole XP. An activity that rounds to 0 earns nothing.
 - **Levels.** Going from level *n* to the next takes 5*n*² + 50*n* + 100 XP: 100 XP for level 1, 155 more for level 2, 4,675 in all for level 10. The top level is 1,000; XP keeps counting past it.
 - **Announcements.** Passing several levels at once makes one announcement. If puffsy can't post one, because the Budget is used up, puffsy is busy, or it may not post in that channel, it's dropped. The level still counts.
@@ -68,7 +78,13 @@ Anything else in braces is left as you wrote it. A message that comes out longer
 
 ## What it stores
 
-One document per member who has earned XP, in your Server's Collections: their ID, their XP and place on the leaderboard, whether they've left, when each activity last earned them XP, and the ID of the last message that did. It stores no names and no message text. The member's ID is declared as one, so puffsy can delete the document when a member asks to be forgotten.
+In your Server's Collections:
+
+- One document per member who has earned XP: their ID, their XP and place on the leaderboard, whether they've left, when each activity last earned them XP, the ID of the last message that did, and the last day they earned XP in voice, with how many minutes.
+- One document per member in voice, deleted when they leave it: their ID, the channel, whether they're taking part, and since when that has counted.
+- When it last checked who's in voice, and the AFK channel's ID.
+
+It stores no names, no message text and no history of who was in voice. Members' IDs are declared as such, so puffsy can delete their documents when a member asks to be forgotten.
 
 ## Develop
 
@@ -85,9 +101,12 @@ Pushing a `v*` tag runs the release workflow, which does the same, attests the b
 |---|---|
 | `levels.go` | The manifest, the Settings, and the Event handlers. |
 | `xp.go` | The XP curve, earning and storing XP, what follows from a new level, and the leaderboard's order. |
+| `voice.go` | Time in voice: who's there, crediting minutes, the daily limit and the hourly check. |
+| `voicerules.go` | The rules for which time in voice counts. It knows nothing about levels, so you can copy it with its tests. |
 | `commands.go` | The rank card and the leaderboard. |
 | `announce.go` | Where and how a new level is announced. It knows nothing about levels, so you can copy it. |
-| `levels_test.go` | Tests through `sdktest`. |
+| `levels_test.go`, `voice_test.go` | Tests through `sdktest`. |
+| `voicerules_test.go` | Tests of the voice rules alone. |
 | `Makefile` | `make release` runs the same steps as the release workflow. |
 | `.github/workflows/release.yml` | Builds, attests and publishes a Release when you push a tag. |
 
@@ -97,6 +116,8 @@ levels is an ordinary Module, with no powers other Modules lack. It's a worked e
 
 - **Counting on a busy Server.** Every message is an Event, so most of them cost three small host calls: the Settings, the time, and one document that says the cooldown isn't over.
 - **A leaderboard that can't tie.** A query sorts on one field and has no cursor. The indexed `standing` holds the XP and then the member's ID, padded so that text sorts as numbers. No two are alike, so paging can always carry on from the last one. Only members on the leaderboard have the field, so whoever left isn't found.
+- **Voice without reading a full channel.** Someone's time in voice depends on who else is there, but only on whether anyone is. An index on the channel of those taking part finds two others, so a change costs about ten small host calls with 3 people in the channel or 300, and each member whose time ends with it a few more.
+- **Correcting a picture.** Voice changes can be missed, so an hourly Schedule compares what's stored with `VoiceNow`, in steps of a batch when there's a lot to write. When puffsy can't tell who's in voice, it leaves everything as it is.
 - **Store first, then announce.** The XP is stored before anything reaches Discord, and a failed announcement is logged rather than returned, so a refusal never costs or repeats XP.
 - **Text members chose.** `{name}` is escaped before it goes in a message, so a name can't format it or ping anyone.
 - **State in buttons.** The leaderboard's buttons carry the page and whoever ran the Command in their custom IDs, so nothing has to be stored for them.
