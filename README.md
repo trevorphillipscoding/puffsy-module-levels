@@ -101,7 +101,7 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
   - It counts while you and at least one other member are in the same channel, neither of you muted or deafened, by yourselves or a moderator. Bots are no company, and the Server's AFK channel never counts.
   - The XP arrives when that stretch ends: you leave, move, mute or deafen, or the last of your company does. Only its whole minutes count. The rank card's voice minutes include the stretch still running.
   - Voice has no cooldown.
-  - levels can miss a change, such as while puffsy restarts, so it checks every hour who's in voice. A stretch that turns out to have ended unnoticed earns nothing, since nobody knows when it did, but a change that's only on its way still counts. Nor does one that went unchecked for more than 3 hours, such as while levels was paused.
+  - levels can miss a change, such as while puffsy restarts, so it checks every hour who's in voice. A stretch that turns out to have ended unnoticed earns nothing, since nobody knows when it did, but a change that's only on its way still counts. Nor does one that went unchecked for more than an hour and a half, which means a check was missed, such as while levels was paused.
 - **The XP rate** applies to all of it, rounded to the nearest whole XP. An activity that rounds to 0 earns nothing.
 - **Levels.** Going from level *n* to the next takes 5*n*² + 50*n* + 100 XP: 100 XP for level 1, 155 more for level 2, 4,675 in all for level 10. The top level is 1,000; XP keeps counting past it.
 - **Announcements.** Passing several levels at once makes one announcement. If puffsy can't post one, because the Budget is used up, puffsy is busy, or it may not post in that channel, it's dropped. The level still counts.

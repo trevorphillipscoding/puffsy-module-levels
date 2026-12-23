@@ -20,10 +20,11 @@ import (
 // a voiceOutcome tells it to.
 
 // voiceTrust is how long a stretch is believed without hearing about it.
-// The correction confirms every stretch each hour, so more than this means
-// the Install was paused or puffsy was away, and nobody knows who came and
-// went meanwhile. It leaves room for a correction or two that couldn't run.
-const voiceTrust = 3 * time.Hour
+// The correction confirms every stretch each hour, so this leaves room for
+// one that comes late. More than this means that one was missed, because the
+// Install was paused or puffsy was away, and nobody knows who came and went
+// meanwhile.
+const voiceTrust = 90 * time.Minute
 
 // voiceState is what the Module keeps about a member in voice.
 type voiceState struct {
