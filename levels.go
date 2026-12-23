@@ -17,6 +17,10 @@ const (
 	chatMost  = 25
 )
 
+// roleChanges is the Budget of reward roles given and taken an hour. Swapping
+// one for another takes two.
+const roleChanges = 300
+
 // Module is this Module's manifest and handlers. puffsy reads the manifest
 // from the built .wasm; the tests load the same value through sdktest.
 var Module = &puffsy.Module{
@@ -38,8 +42,8 @@ var Module = &puffsy.Module{
 			Handler:     leaderboard,
 		}},
 	},
-	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SeeVoice, puffsy.SendMessages},
-	Budgets:      puffsy.Budgets{Messages: 120},
+	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SeeVoice, puffsy.SendMessages, puffsy.ManageRoles},
+	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: roleChanges},
 	Events: puffsy.Events{
 		MessageSend: chatted,
 		ReactionAdd: reacted,
@@ -126,9 +130,19 @@ var Module = &puffsy.Module{
 			{Field: "active_in", Type: puffsy.StringField},
 		},
 		MemberFields: []string{"member"},
+	}, {
+		// One document with all the reward roles; see rewards.go.
+		Name: rewardsCollection,
+	}, {
+		// The last problem with each reward role; see reward_problems.go.
+		Name:    problemsCollection,
+		Indexes: []puffsy.Index{{Field: "at", Type: puffsy.IntField}},
 	}},
 	Schedules: []puffsy.Schedule{
 		{Name: "voice", When: puffsy.Hourly(0), Handler: correctVoice},
+	},
+	Pages: []puffsy.Page{
+		{Name: "rewards", Title: "Reward roles", Handler: showRewards, Submit: changeRewards},
 	},
 	OnComponent: turnPage,
 	OnBatch:     goOn,
@@ -140,6 +154,8 @@ type caller interface {
 	Settings() (*puffsy.Settings, error)
 	Collection(name string) *puffsy.Documents
 	Now() time.Time
+	AddRole(member, role puffsy.ID) error
+	RemoveRole(member, role puffsy.ID) error
 }
 
 // settings are the Settings, each number held to its range.
@@ -211,8 +227,14 @@ func reacted(e *puffsy.Event, r *puffsy.ReactionAdd) error {
 	return err
 }
 
-// joined puts a member who came back on the leaderboard again.
-func joined(e *puffsy.Event, j *puffsy.MemberJoin) error { return setGone(e, j.MemberID, false) }
+// joined puts a member who came back on the leaderboard again, and gives
+// them their reward role back.
+func joined(e *puffsy.Event, j *puffsy.MemberJoin) error {
+	if err := setGone(e, j.MemberID, false); err != nil {
+		return err
+	}
+	return giveBack(e, j.MemberID)
+}
 
 // left takes a member who left off the leaderboard. Their XP is kept.
 func left(e *puffsy.Event, l *puffsy.MemberLeave) error { return setGone(e, l.MemberID, true) }

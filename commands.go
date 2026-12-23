@@ -64,6 +64,10 @@ func rank(i *puffsy.Interaction) error {
 		return err
 	}
 	level, into := levelAt(xp)
+	next, err := nextReward(i, level)
+	if err != nil {
+		return err
+	}
 	card := puffsy.Embed{
 		Color:        lavender,
 		Author:       &puffsy.EmbedAuthor{Name: m.DisplayName},
@@ -78,6 +82,7 @@ func rank(i *puffsy.Interaction) error {
 	if voice != "" {
 		card.Fields = append(card.Fields, puffsy.EmbedField{Name: "Voice today", Value: voice, Inline: true})
 	}
+	card.Fields = append(card.Fields, next...)
 	return i.ReplyWith(puffsy.Message{Embeds: []puffsy.Embed{card}})
 }
 

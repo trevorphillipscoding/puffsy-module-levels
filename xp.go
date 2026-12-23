@@ -19,6 +19,7 @@ import (
 //     milliseconds, for its cooldown (voice has a daily limit instead: see
 //     voice.go);
 //   - last_message, the last message that earned them XP;
+//   - rewarded, which reward role they were last given (see followLevel);
 //   - standing, their place on the leaderboard (see place). Only members on
 //     the leaderboard have it.
 
@@ -129,7 +130,7 @@ func changeXP(c caller, s settings, member puffsy.ID, username string, where puf
 	if err != nil {
 		return err
 	}
-	xpChanged(c, s, xpChange{member: member, username: username, before: before, after: xpIn(doc), where: where})
+	xpChanged(c, s, xpChange{member: member, username: username, before: before, after: xpIn(doc), where: where, doc: doc})
 	return nil
 }
 
@@ -139,16 +140,18 @@ type xpChange struct {
 	username      string // "" when unknown
 	before, after int64  // their XP
 	where         puffsy.ID
+	doc           *puffsy.Document // their document, as stored
 }
 
 // xpChanged does what follows from a member's new XP. The XP is stored and
 // stands, so a problem in here is logged and never returned.
 func xpChanged(c caller, s settings, ch xpChange) {
+	rewarded, _ := ch.doc.String("rewarded")
+	given := followLevel(c, ch.member, ch.after, rewarded)
 	was, _ := levelAt(ch.before)
 	level, _ := levelAt(ch.after)
 	if level > was && ch.where != 0 {
-		announce(c, s.Settings, ch.member, ch.username, ch.where,
-			"{level}", commas(level), "{xp}", commas(ch.after), "{role}", "")
+		announceLevel(c, s, ch, level, given)
 	}
 }
 
@@ -190,6 +193,7 @@ func setGone(c caller, member puffsy.ID, gone bool) error {
 			return errNothing
 		}
 		doc.SetBool("gone", gone)
+		doc.Unset("rewarded") // they left every role behind
 		place(doc)
 		return nil
 	})
