@@ -420,3 +420,36 @@ func TestTheRankCardShowsVoiceMinutesToday(t *testing.T) {
 		set(t, h, off, before)
 	}
 }
+
+// The correction can run while a departure is still waiting in the Install's
+// queue. It knows of it already, and the Event comes right after it.
+func TestADepartureStillWaitingAtTheCorrectionEarnsItsXP(t *testing.T) {
+	h := voiceLevels(t)
+	joins(t, h, booth, ada, grace)
+	h.TimePasses(40 * time.Minute)
+	h.SetVoice(in(booth, ada)...)
+	ok(t, h.Fire("voice", h.Now()))
+	hangsUp(t, h, grace)
+	h.TimePasses(0) // what the correction left for after it
+	expectXP(t, h, grace, 400)
+	expectXP(t, h, ada, 400) // left alone by it
+	hangsUp(t, h, grace, ada)
+	expectXP(t, h, grace, 400)
+	expectXP(t, h, ada, 400)
+}
+
+// The same, but the Event never comes, and the Firing comes twice.
+func TestADepartureThatNeverComesEarnsNothingAndHoldsNobodyUp(t *testing.T) {
+	h := voiceLevels(t)
+	joins(t, h, booth, ada, grace)
+	h.TimePasses(40 * time.Minute)
+	h.SetVoice(in(booth, ada)...)
+	ok(t, h.Fire("voice", h.Now()))
+	corrects(t, h)
+	hangsUp(t, h, grace) // much too late
+	joins(t, h, booth, grace)
+	h.TimePasses(10 * time.Minute)
+	hangsUp(t, h, grace)
+	expectXP(t, h, grace, 100)
+	expectXP(t, h, ada, 100)
+}

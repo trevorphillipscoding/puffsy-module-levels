@@ -101,7 +101,7 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
   - It counts while you and at least one other member are in the same channel, neither of you muted or deafened, by yourselves or a moderator. Bots are no company, and the Server's AFK channel never counts.
   - The XP arrives when that stretch ends: you leave, move, mute or deafen, or the last of your company does. Only its whole minutes count. The rank card's voice minutes include the stretch still running.
   - Voice has no cooldown.
-  - levels can miss a change, such as while puffsy restarts, so it checks every hour who's in voice. A stretch that turns out to have ended unnoticed earns nothing, since nobody knows when it did. Nor does one that went unchecked for more than 3 hours, such as while levels was paused.
+  - levels can miss a change, such as while puffsy restarts, so it checks every hour who's in voice. A stretch that turns out to have ended unnoticed earns nothing, since nobody knows when it did, but a change that's only on its way still counts. Nor does one that went unchecked for more than 3 hours, such as while levels was paused.
 - **The XP rate** applies to all of it, rounded to the nearest whole XP. An activity that rounds to 0 earns nothing.
 - **Levels.** Going from level *n* to the next takes 5*n*² + 50*n* + 100 XP: 100 XP for level 1, 155 more for level 2, 4,675 in all for level 10. The top level is 1,000; XP keeps counting past it.
 - **Announcements.** Passing several levels at once makes one announcement. If puffsy can't post one, because the Budget is used up, puffsy is busy, or it may not post in that channel, it's dropped. The level still counts.
@@ -114,7 +114,7 @@ When a member gets a reward and your message has no `{role}`, "They earned @role
 In your Server's Collections:
 
 - One document per member who has earned XP: their ID, their XP and place on the leaderboard, whether they've left, which reward role levels last gave them, when each activity last earned them XP, the ID of the last message that did, and the last day they earned XP in voice, with how many minutes.
-- One document per member in voice, deleted when they leave it: their ID, the channel, whether they're taking part, and since when that has counted.
+- One document per member in voice, deleted when they leave it: their ID, the channel, whether they're taking part, since when that has counted, and whether the hourly check doubts it still does.
 - When it last checked who's in voice, and the AFK channel's ID.
 - For each day, the XP the whole Server earned from chat, reactions and voice, with no member in it. Kept for 90 days.
 - Your reward roles, and the last problem with each: the role, what went wrong and when, but not whose role it was.
@@ -157,7 +157,7 @@ levels is an ordinary Module, with no powers other Modules lack. It's a worked e
 - **Counting on a busy Server.** Every message is an Event, so most of them cost three small host calls: the Settings, the time, and one document that says the cooldown isn't over.
 - **A leaderboard that can't tie.** A query sorts on one field and has no cursor. The indexed `standing` holds the XP and then the member's ID, padded so that text sorts as numbers. No two are alike, so paging can always carry on from the last one. Only members on the leaderboard have the field, so whoever left isn't found.
 - **Voice without reading a full channel.** Someone's time in voice depends on who else is there, but only on whether anyone is. An index on the channel of those taking part finds two others, so a change costs about ten small host calls with 3 people in the channel or 300, and each member whose time ends with it a few more.
-- **Correcting a picture.** Voice changes can be missed, so an hourly Schedule compares what's stored with `VoiceNow`, in steps of a batch when there's a lot to write. When puffsy can't tell who's in voice, it leaves everything as it is.
+- **Correcting a picture.** Voice changes can be missed, so an hourly Schedule compares what's stored with `VoiceNow`, in steps of a batch when there's a lot to write. `VoiceNow` can be ahead of a `VoiceChange` that still waits in the Install's queue, so the check only doubts a stretch that seems to have ended, and drops it in a batch step, which waits its turn behind that Event. When puffsy can't tell who's in voice, it leaves everything as it is.
 - **Store first, then announce.** The XP is stored before anything reaches Discord, and a failed announcement is logged rather than returned, so a refusal never costs or repeats XP.
 - **Daily numbers.** One document a day, counted with `Increment` and keyed by the date in the Server Timezone, so the chart reads 30 documents at most, however busy the Server.
 - **A form that changes what Events also change.** The form goes through the same function as everything that earns XP, so roles follow without more code. It checks the member and the amount itself, and answers with a problem the Server Admin can act on.

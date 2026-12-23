@@ -93,15 +93,28 @@ func (r *room) joins(channel puffsy.ID, ids ...puffsy.ID) {
 
 func (r *room) leaves(ids ...puffsy.ID) { r.joins(0, ids...) }
 
-// corrects is the hourly correction, with exactly these people in voice.
+// corrects is the hourly correction, with exactly these people in voice and
+// no Event waiting: both its looks. It returns the first one's outcome.
 func (r *room) corrects(in ...puffsy.VoiceMember) voiceOutcome {
+	o := r.looks(false, in...)
+	if o.Again {
+		r.looks(true, in...)
+	}
+	return o
+}
+
+// looks is one look of a correction. An Event delivered after the first and
+// before the second was waiting in the queue.
+func (r *room) looks(again bool, in ...puffsy.VoiceMember) voiceOutcome {
 	var kept []voiceState
 	for _, id := range r.members() {
 		kept = append(kept, r.kept[id])
 	}
-	o := voiceCorrected(kept, &puffsy.VoiceNow{Members: in, AFKChannelID: r.afk}, r.clock())
+	o := voiceCorrected(kept, &puffsy.VoiceNow{Members: in, AFKChannelID: r.afk}, r.clock(), again)
 	r.apply(o)
-	r.checked = r.now
+	if !again {
+		r.checked = r.now
+	}
 	return o
 }
 
@@ -423,5 +436,232 @@ func TestMinutesWithinASpan(t *testing.T) {
 	}
 	if s.Minutes() != 5 {
 		t.Errorf("in all: %d minutes, want 5", s.Minutes())
+	}
+}
+
+// An Event can still be waiting in the Install's queue when a correction
+// runs: VoiceNow has the change already. The Event comes before the second
+// look, and credits the stretch once, for whoever it leaves alone too.
+func TestAChangeStillWaitingAtTheCorrectionIsCredited(t *testing.T) {
+	for name, c := range map[string]struct {
+		now   []puffsy.VoiceMember
+		event puffsy.VoiceChange
+	}{
+		"left":     {in(den, ann), puffsy.VoiceChange{}},
+		"moved":    {append(in(den, ann), in(attic, ben)...), puffsy.VoiceChange{ChannelID: attic}},
+		"went AFK": {append(in(den, ann), in(afkden, ben)...), puffsy.VoiceChange{ChannelID: afkden}},
+		"muted": {append(in(den, ann), puffsy.VoiceMember{MemberID: ben, ChannelID: den, SelfMuted: true}),
+			puffsy.VoiceChange{ChannelID: den, SelfMuted: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRoom(t)
+			r.joins(den, ann, ben)
+			r.passes(40 * time.Minute)
+			if o := r.looks(false, c.now...); !o.Again {
+				t.Error("isn't to look again")
+			}
+			c.event.MemberID = ben
+			r.hears(c.event)
+			r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 40})
+
+			r.looks(true, c.now...)
+			r.hears(c.event) // delivered twice
+			r.passes(10 * time.Minute)
+			r.corrects(c.now...)
+			r.leaves(ann, ben)
+			r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 40})
+		})
+	}
+}
+
+func TestEveryoneLeavingAtTheCorrectionIsCredited(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben, cat)
+	r.passes(40 * time.Minute)
+	r.looks(false)
+	r.leaves(cat, ann, ben)
+	r.looks(true)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 40, cat: 40})
+	if len(r.kept) != 0 {
+		t.Errorf("still keeps %v after everyone left", r.kept)
+	}
+}
+
+func TestMovingTogetherAtTheCorrectionIsCredited(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(attic, ann, ben)...)
+	r.joins(attic, ann, ben)
+	r.looks(true, in(attic, ann, ben)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, ben)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 50, ben: 50})
+}
+
+// Leaving and coming back were both waiting, so the correction saw nothing
+// wrong; or only leaving was, and they came back after it.
+func TestSomeoneWhoCameBackAtTheCorrectionIsCreditedForBoth(t *testing.T) {
+	for name, now := range map[string][]puffsy.VoiceMember{
+		"before it": in(den, ann, ben),
+		"after it":  in(den, ann),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRoom(t)
+			r.joins(den, ann, ben)
+			r.passes(40 * time.Minute)
+			r.looks(false, now...)
+			r.leaves(ben)
+			r.joins(den, ben)
+			r.looks(true, in(den, ann, ben)...)
+			r.passes(10 * time.Minute)
+			r.leaves(ann, ben)
+			r.expectMinutes(map[puffsy.ID]int64{ann: 50, ben: 50})
+		})
+	}
+}
+
+// The Firing came twice, and ben left before the first and was back by the
+// second, with both Events still waiting.
+func TestComingBackBetweenRepeatedFirstLooksIsCreditedForBoth(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann)...)
+	r.looks(false, in(den, ann, ben)...)
+	r.leaves(ben)
+	r.joins(den, ben)
+	r.looks(true, in(den, ann, ben)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, ben)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 50, ben: 50})
+}
+
+// A move to other company goes on as one stretch, and once it's heard of,
+// there's nothing left to doubt.
+func TestMovingToOtherCompanyAtTheCorrectionGoesOn(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.joins(attic, cat)
+	r.passes(40 * time.Minute)
+	now := append(in(den, ann), in(attic, ben, cat)...)
+	r.looks(false, now...)
+	r.joins(attic, ben)
+	r.looks(true, now...)
+	r.passes(10 * time.Minute)
+	r.leaves(ben, ann, cat)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 50, cat: 10})
+}
+
+func TestNewCompanyAfterALateDepartureStartsAStretchWithoutDoubt(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann)...)
+	r.leaves(ben)
+	r.joins(den, cat)
+	r.passes(time.Minute)
+	if s, ok := r.kept[ann].soFar(r.clock()); !ok || s.Minutes() != 1 {
+		t.Errorf("ann has %+v, %v so far, want a minute with cat", s, ok)
+	}
+	r.looks(true, in(den, ann, cat)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, cat)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 51, ben: 40, cat: 11})
+}
+
+// The Event that ben left never comes, and ben is back by the second look.
+// Being where they were doesn't bring back the time in between.
+func TestComingBackDoesntSettleADoubt(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann)...)
+	r.joins(den, ben)
+	r.looks(true, in(den, ann, ben)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, ben)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 10, ben: 10})
+}
+
+func TestCompanyThatStaysIsntTouchedByALateDeparture(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben, cat)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann, cat)...)
+	r.leaves(ben)
+	r.looks(true, in(den, ann, cat)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, cat)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 50, ben: 40, cat: 50})
+}
+
+// By the second look someone else has left, and it's their Event that waits.
+// Someone new has come too.
+func TestTheSecondLookSettlesOnlyWhatTheFirstDoubted(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.joins(attic, cat, dee)
+	r.passes(40 * time.Minute)
+	r.looks(false, append(in(den, ann, ben), in(attic, cat)...)...) // dee left unnoticed
+	r.looks(true, append(in(den, ann), in(attic, cat)...)...)
+	r.leaves(ben)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, cat)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 40})
+}
+
+func TestARepeatedLookChangesNothing(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.joins(attic, cat, dee)
+	r.passes(40 * time.Minute)
+	now := append(in(den, ann), in(attic, cat)...)
+	r.looks(false, now...)
+	if o := r.looks(false, now...); len(o.Keep)+len(o.Gone)+len(o.Ended) != 0 || !o.Again {
+		t.Errorf("a repeated first look gave %+v, want only to look again", o)
+	}
+	r.leaves(ben) // dee's Event never comes
+	r.looks(true, now...)
+	if o := r.looks(true, now...); len(o.Keep)+len(o.Gone)+len(o.Ended) != 0 || o.Again {
+		t.Errorf("a repeated second look gave %+v, want nothing to do", o)
+	}
+	r.leaves(dee) // too late
+	r.expectMinutes(map[puffsy.ID]int64{ann: 40, ben: 40})
+}
+
+// The second look couldn't run, so the next hour's correction settles it.
+func TestADoubtLeftOverIsSettledByTheNextCorrection(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann)...)
+	r.passes(time.Hour)
+	r.corrects(in(den, ann)...)
+	r.joins(den, ben)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, ben)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 10, ben: 10})
+}
+
+func TestADepartureWaitingAfterAPauseEarnsNothing(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(72 * time.Hour)
+	r.looks(false, in(den, ann)...)
+	r.leaves(ben)
+	r.looks(true, in(den, ann)...)
+	r.expectMinutes(nil)
+}
+
+func TestAStretchInDoubtIsntCountedSoFar(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben)
+	r.passes(40 * time.Minute)
+	r.looks(false, in(den, ann)...)
+	for _, id := range []puffsy.ID{ann, ben} {
+		if s, ok := r.kept[id].soFar(r.clock()); ok {
+			t.Errorf("%d has %d minutes so far, want none while in doubt", id, s.Minutes())
+		}
 	}
 }
