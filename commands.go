@@ -55,8 +55,16 @@ func rank(i *puffsy.Interaction) error {
 	if err != nil {
 		return err
 	}
+	s, err := readSettings(i)
+	if err != nil {
+		return err
+	}
+	voice, err := voiceToday(i, s, doc)
+	if err != nil {
+		return err
+	}
 	level, into := levelAt(xp)
-	return i.ReplyWith(puffsy.Message{Embeds: []puffsy.Embed{{
+	card := puffsy.Embed{
 		Color:        lavender,
 		Author:       &puffsy.EmbedAuthor{Name: m.DisplayName},
 		ThumbnailURL: m.AvatarURL,
@@ -66,7 +74,11 @@ func rank(i *puffsy.Interaction) error {
 			{Name: "XP", Value: commas(xp), Inline: true},
 			{Name: "Progress", Value: progress(level, into)},
 		},
-	}}})
+	}
+	if voice != "" {
+		card.Fields = append(card.Fields, puffsy.EmbedField{Name: "Voice today", Value: voice, Inline: true})
+	}
+	return i.ReplyWith(puffsy.Message{Embeds: []puffsy.Embed{card}})
 }
 
 // progress is how far into a level a member is, as a bar and in numbers.
