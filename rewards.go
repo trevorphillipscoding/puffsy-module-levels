@@ -67,3 +67,97 @@ func readRewards(c caller) (rewards, error) {
 	}
 	return rewardsIn(doc), nil
 }
+
+// at is the reward a member on this level holds: the highest they've
+// reached, or the zero reward.
+func (rs rewards) at(level int64) reward {
+	var held reward
+	for _, r := range rs.list {
+		if r.level <= level {
+			held = r
+		}
+	}
+	return held
+}
+
+// followLevel gives a member the reward their XP calls for and takes the
+// others from them, and returns the role it gave, or 0. It touches no role
+// that isn't a reward.
+//
+// settled is the member's "rewarded" field: which rewards, and which of
+// them, their roles were last made to follow. While neither has changed
+// there's nothing to do, so earning XP rarely looks a member up. It's stored
+// only once every role is right, so whatever failed is tried again the next
+// time they earn XP. Their XP stands whatever happens, so a problem is
+// logged and never returned.
+func followLevel(c caller, member puffsy.ID, xp int64, settled string) (given puffsy.ID) {
+	rs, err := readRewards(c)
+	if err != nil {
+		_ = c.Log("couldn't read the reward roles: " + err.Error())
+		return 0
+	}
+	if len(rs.list) == 0 {
+		return 0
+	}
+	level, _ := levelAt(xp)
+	want := rs.at(level)
+	settling := strconv.FormatInt(rs.revision, 10) + ":" + want.role.String()
+	if settled == settling {
+		return 0
+	}
+	m, err := c.LookUpMember(member)
+	if err != nil {
+		if !puffsy.IsCode(err, puffsy.CodeNotAMember) {
+			_ = c.Log("couldn't look up a member for their reward role: " + err.Error())
+		}
+		return 0
+	}
+	holds := func(role puffsy.ID) bool { return slices.Contains(m.Roles, role) }
+
+	done := true
+	if want.role != 0 && !holds(want.role) {
+		if err := c.AddRole(member, want.role); err != nil {
+			_ = c.Log("couldn't give a reward role: " + err.Error())
+			done = false
+		} else {
+			given = want.role
+		}
+	}
+	for _, r := range rs.list {
+		if r == want || !holds(r.role) {
+			continue
+		}
+		if !done && r.level < want.level {
+			continue // better the reward before than none
+		}
+		if err := c.RemoveRole(member, r.role); err != nil {
+			_ = c.Log("couldn't take a reward role: " + err.Error())
+			done = false
+		}
+	}
+	if done {
+		_, err := c.Collection("members").Update(member.String(), func(doc *puffsy.Document) error {
+			if doc.Revision == 0 {
+				return errNothing
+			}
+			doc.SetString("rewarded", settling)
+			return nil
+		})
+		if err != nil && err != errNothing {
+			_ = c.Log("couldn't note a member's reward role: " + err.Error())
+		}
+	}
+	return given
+}
+
+// giveBack gives a member who came back the reward they had.
+func giveBack(c caller, member puffsy.ID) error {
+	doc, err := c.Collection("members").Get(member.String())
+	if err != nil {
+		return err
+	}
+	if xp := xpIn(doc); xp > 0 {
+		followLevel(c, member, xp, "") // leaving cost them every role
+	}
+	return nil
+}

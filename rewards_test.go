@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/trevorphillipscoding/puffsy-sdk/puffsy"
 	"github.com/trevorphillipscoding/puffsy-sdk/sdktest"
@@ -148,4 +149,95 @@ func expectChanges(t *testing.T, what string, r sdktest.Result, want ...string) 
 	if got := changes(r); !slices.Equal(got, want) {
 		t.Errorf("%s: role changes %v, want %v", what, got, want)
 	}
+}
+
+// XP that puts a member just short of levels 5 and 10, and between them.
+const (
+	nearly5  = 1149 // 100 + 155 + 220 + 295 + 380 is 1,150
+	nearly10 = 4674
+	level7   = 2100
+)
+
+func TestReachingARewardSwapsRoles(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze, 10: silver})
+	h.SetMember(puffsy.ServerMember{ID: ada, Roles: []puffsy.ID{helper}})
+
+	hasXP(t, h, ada, nearly5)
+	expectChanges(t, "reaching level 5", chats(t, h, ada), "+301")
+	h.TimePasses(time.Minute)
+	expectChanges(t, "earning more", chats(t, h, ada))
+	hasXP(t, h, ada, nearly10)
+	expectChanges(t, "reaching level 10", chats(t, h, ada), "+302", "-301")
+	hasXP(t, h, ada, level7)
+	expectChanges(t, "back at level 7", chats(t, h, ada), "+301", "-302")
+	hasXP(t, h, ada, 100)
+	expectChanges(t, "back at level 1", chats(t, h, ada), "-301")
+}
+
+func TestPassingSeveralRewardsGivesOnlyTheHighest(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{1: bronze, 2: silver, 3: gold})
+	hasXP(t, h, ada, 90)
+	set(t, h, "rate", 1000)
+	set(t, h, "reaction-received", 100)
+	expectChanges(t, "from level 0 to 4", reacts(t, h, grace, ada), "+303")
+}
+
+func TestRolesFollowChangedRewardsAtTheNextXP(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	hasXP(t, h, ada, level7)
+	expectChanges(t, "with a reward at 5", chats(t, h, ada), "+301")
+
+	submitReward(h, 6, silver)
+	h.TimePasses(time.Minute)
+	expectChanges(t, "with another at 6", chats(t, h, ada), "+302", "-301")
+
+	// silver stops being a reward, so ada keeps it from now on.
+	pressRemove(t, h, silver)
+	h.TimePasses(time.Minute)
+	expectChanges(t, "with the one at 6 removed", chats(t, h, ada), "+301")
+	pressRemove(t, h, bronze)
+	h.TimePasses(time.Minute)
+	expectChanges(t, "with none left", chats(t, h, ada))
+	hasXP(t, h, ada, 5)
+	expectChanges(t, "back at level 0", chats(t, h, ada))
+}
+
+func TestARoleTakenByHandStaysOffUntilTheNextReward(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze, 10: silver})
+	hasXP(t, h, ada, level7)
+	expectChanges(t, "reaching a reward", chats(t, h, ada), "+301")
+	h.SetMember(puffsy.ServerMember{ID: ada})
+	h.TimePasses(time.Minute)
+	expectChanges(t, "after a moderator took it", chats(t, h, ada))
+	hasXP(t, h, ada, nearly10)
+	expectChanges(t, "reaching the next", chats(t, h, ada), "+302")
+}
+
+func TestReturningMembersGetTheirRoleBack(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	hasXP(t, h, ada, level7)
+	chats(t, h, ada)
+
+	for _, sawThemLeave := range []bool{true, false} {
+		h.RemoveMember(ada)
+		if sawThemLeave {
+			ok(t, h.DeliverMemberLeave(puffsy.MemberLeave{MemberID: ada, Username: "ada"}))
+		}
+		h.AddMember(ada)
+		r := ok(t, h.DeliverMemberJoin(puffsy.MemberJoin{MemberID: ada, Username: "ada"}))
+		expectChanges(t, "coming back", r, "+301")
+		if len(r.Messages) != 0 {
+			t.Errorf("coming back announced %+v", r.Messages)
+		}
+	}
+
+	// A return that's missed is made up for at the next XP.
+	h.RemoveMember(ada)
+	ok(t, h.DeliverMemberLeave(puffsy.MemberLeave{MemberID: ada, Username: "ada"}))
+	h.AddMember(ada)
+	h.TimePasses(time.Minute)
+	expectChanges(t, "chatting after a missed return", chats(t, h, ada), "+301")
+
+	h.AddMember(7)
+	expectChanges(t, "someone new", ok(t, h.DeliverMemberJoin(puffsy.MemberJoin{MemberID: 7, Username: "new"})))
 }

@@ -38,8 +38,8 @@ var Module = &puffsy.Module{
 			Handler:     leaderboard,
 		}},
 	},
-	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SendMessages},
-	Budgets:      puffsy.Budgets{Messages: 120},
+	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SendMessages, puffsy.ManageRoles},
+	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: 300},
 	Events: puffsy.Events{
 		MessageSend: chatted,
 		ReactionAdd: reacted,
@@ -119,6 +119,8 @@ type caller interface {
 	Settings() (*puffsy.Settings, error)
 	Collection(name string) *puffsy.Documents
 	Now() time.Time
+	AddRole(member, role puffsy.ID) error
+	RemoveRole(member, role puffsy.ID) error
 }
 
 // settings are the Settings, each number held to its range.
@@ -184,8 +186,14 @@ func reacted(e *puffsy.Event, r *puffsy.ReactionAdd) error {
 	return err
 }
 
-// joined puts a member who came back on the leaderboard again.
-func joined(e *puffsy.Event, j *puffsy.MemberJoin) error { return setGone(e, j.MemberID, false) }
+// joined puts a member who came back on the leaderboard again, and gives
+// them their reward role back.
+func joined(e *puffsy.Event, j *puffsy.MemberJoin) error {
+	if err := setGone(e, j.MemberID, false); err != nil {
+		return err
+	}
+	return giveBack(e, j.MemberID)
+}
 
 // left takes a member who left off the leaderboard. Their XP is kept.
 func left(e *puffsy.Event, l *puffsy.MemberLeave) error { return setGone(e, l.MemberID, true) }
