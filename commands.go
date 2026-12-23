@@ -24,7 +24,8 @@ const nobodyYet = "Nobody has earned any XP yet. Chat or react to get started."
 // Command, whose line stays marked whoever turns the page.
 const pagePrefix = "leaderboard:"
 
-// rank shows a member's card.
+// rank shows a member's card, without their name and avatar when puffsy
+// can't look them up right now.
 func rank(i *puffsy.Interaction) error {
 	id, ok := i.User("member")
 	if !ok {
@@ -37,20 +38,25 @@ func rank(i *puffsy.Interaction) error {
 		}
 		return i.ReplyEphemeral(puffsy.Mention(id) + " isn't in this server.")
 	}
-	if err != nil {
-		return err
-	}
-	if m.Bot {
+	// Any other error only means puffsy can't tell right now.
+	found := err == nil
+	if found && m.Bot {
 		return i.ReplyEphemeral("Bots don't earn XP.")
 	}
-	if err := setGone(i, id, false); err != nil { // or coming back
-		return err
+	if found || id == i.Member.ID {
+		if err := setGone(i, id, false); err != nil { // or coming back
+			return err
+		}
 	}
 	doc, err := i.Collection("members").Get(id.String())
 	if err != nil {
 		return err
 	}
 	xp := xpIn(doc)
+	if gone, _ := doc.Bool("gone"); !found && id != i.Member.ID && (gone || xp == 0) {
+		// Whether they left, or are a bot, takes a lookup to know.
+		return i.ReplyEphemeral("puffsy is too busy to look them up just now. Try again in a moment.")
+	}
 	if xp == 0 {
 		return i.ReplyWith(nothingYet(puffsy.Mention(id) + " hasn't earned any XP yet."))
 	}
@@ -72,15 +78,18 @@ func rank(i *puffsy.Interaction) error {
 		return err
 	}
 	card := puffsy.Embed{
-		Color:        lavender,
-		Author:       &puffsy.EmbedAuthor{Name: m.DisplayName},
-		ThumbnailURL: m.AvatarURL,
+		Color: lavender,
 		Fields: []puffsy.EmbedField{
 			{Name: "Level", Value: commas(level), Inline: true},
 			{Name: "Rank", Value: place, Inline: true},
 			{Name: "XP", Value: commas(xp), Inline: true},
 			{Name: "Progress", Value: progress(level, into)},
 		},
+	}
+	if found {
+		card.Author, card.ThumbnailURL = &puffsy.EmbedAuthor{Name: m.DisplayName}, m.AvatarURL
+	} else {
+		card.Description = puffsy.Mention(id)
 	}
 	if voice != "" {
 		card.Fields = append(card.Fields, puffsy.EmbedField{Name: "Voice today", Value: voice, Inline: true})

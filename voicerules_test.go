@@ -374,14 +374,28 @@ func TestTimeNobodyCheckedForHoursEarnsNothing(t *testing.T) {
 	r.expectMinutes(map[puffsy.ID]int64{ann: 10, ben: 10})
 }
 
-func TestACorrectionMissedNowAndThenCostsNothing(t *testing.T) {
+func TestACorrectionThatComesLateCostsNothing(t *testing.T) {
 	r := newRoom(t)
 	r.joins(den, ann, ben)
-	r.passes(2 * time.Hour) // one was unavailable
+	r.passes(90 * time.Minute) // half an hour late
 	r.corrects(in(den, ann, ben)...)
-	r.passes(2 * time.Hour)
+	r.passes(90 * time.Minute)
 	r.leaves(ann, ben)
-	r.expectMinutes(map[puffsy.ID]int64{ann: 240, ben: 240})
+	r.expectMinutes(map[puffsy.ID]int64{ann: 180, ben: 180})
+}
+
+// Who came and went in the hours between is anyone's guess, so nobody is
+// credited for them, whether a correction or a departure comes next.
+func TestAMissedCorrectionEndsTheTrust(t *testing.T) {
+	r := newRoom(t)
+	r.joins(den, ann, ben, cat)
+	r.passes(2 * time.Hour) // the one after the first hour never ran
+	r.leaves(cat)
+	r.expectMinutes(nil)
+	r.corrects(in(den, ann, ben)...)
+	r.passes(10 * time.Minute)
+	r.leaves(ann, ben)
+	r.expectMinutes(map[puffsy.ID]int64{ann: 10, ben: 10})
 }
 
 func TestAStretchHeardSinceTheLastCorrectionIsTrusted(t *testing.T) {

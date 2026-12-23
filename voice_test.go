@@ -170,11 +170,21 @@ func TestVoiceHasNoCooldown(t *testing.T) {
 	expectXP(t, h, ada, 30)
 }
 
+// talks lets this much time pass, with a correction every hour.
+func talks(t *testing.T, h *sdktest.Host, d time.Duration) {
+	t.Helper()
+	for ; d > time.Hour; d -= time.Hour {
+		h.TimePasses(time.Hour)
+		corrects(t, h)
+	}
+	h.TimePasses(d)
+}
+
 // together puts ada and grace in voice for this long.
 func together(t *testing.T, h *sdktest.Host, d time.Duration) {
 	t.Helper()
 	joins(t, h, booth, ada, grace)
-	h.TimePasses(d)
+	talks(t, h, d)
 	hangsUp(t, h, ada, grace)
 }
 
@@ -400,7 +410,7 @@ func TestTheRankCardShowsVoiceMinutesToday(t *testing.T) {
 	joins(t, h, booth, ada, grace)
 	h.TimePasses(10*time.Minute + 30*time.Second)
 	shows("55 of 120 minutes") // with those still running
-	h.TimePasses(2 * time.Hour)
+	talks(t, h, 2*time.Hour)
 	shows("120 of 120 minutes")
 	set(t, h, "voice-minutes", 100)
 	shows("100 of 100 minutes")

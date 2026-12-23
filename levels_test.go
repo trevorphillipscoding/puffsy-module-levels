@@ -622,6 +622,48 @@ func announces(t *testing.T, h *sdktest.Host, message string) string {
 	return r.Messages[0].Content
 }
 
+func TestTheRankCardWithoutALookupShowsWhatsKept(t *testing.T) {
+	h := levels(t)
+	hasXP(t, h, grace, 500)
+	hasXP(t, h, ada, 105)
+	h.ForceBusy(1)
+	e := card(t, h, ada)
+	if e.Description != "<@42>" || field(e, "Level") != "1" || field(e, "XP") != "105" || field(e, "Rank") != "#2" {
+		t.Errorf("got %+v, want ada's level, XP and rank, and who it's about", e)
+	}
+}
+
+func TestYourOwnRankCardNeedsNoLookup(t *testing.T) {
+	h := levels(t)
+	h.ForceBusy(1)
+	r := ok(t, h.Run("rank"))
+	if len(r.Reply.Embeds()) != 1 || r.Reply.Embeds()[0].Description != "<@3000> hasn't earned any XP yet." {
+		t.Errorf("got %+v, want it to say they have no XP yet", r.Reply)
+	}
+}
+
+// Without XP to show they may be a bot, and off the leaderboard they may have
+// left: only a lookup can tell.
+func TestTheRankCardSaysToTryAgainWhenOnlyALookupCanTell(t *testing.T) {
+	for name, prepare := range map[string]func(h *sdktest.Host){
+		"no XP kept": func(*sdktest.Host) {},
+		"left the Server": func(h *sdktest.Host) {
+			hasXP(t, h, ada, 105)
+			ok(t, h.DeliverMemberLeave(puffsy.MemberLeave{MemberID: ada}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := levels(t)
+			prepare(h)
+			h.ForceBusy(1)
+			r := ok(t, h.Run("rank", sdktest.User("member", ada)))
+			if !r.Reply.Ephemeral || r.Reply.Content != "puffsy is too busy to look them up just now. Try again in a moment." {
+				t.Errorf("got %+v, want it to say to try again, privately", r.Reply)
+			}
+		})
+	}
+}
+
 func TestTheMessagesPlaceholders(t *testing.T) {
 	h := levels(t)
 	got := announces(t, h, "{member} {name} {level} {xp} [{role}] {server} {Level}")
@@ -636,6 +678,25 @@ func TestANameCantFormatPingOrFillIn(t *testing.T) {
 	got := announces(t, h, "{name}")
 	if strings.Contains(got, "<@43>") || strings.Contains(got, "@everyone") || !strings.Contains(got, `\*\*{level}\*\*`) {
 		t.Errorf("got %q, want the name as plain text", got)
+	}
+}
+
+func TestANameIsWrittenAsItIs(t *testing.T) {
+	h := levels(t)
+	h.SetMember(puffsy.ServerMember{ID: ada, DisplayName: "- # (ada) https://example.com"})
+	if got, want := announces(t, h, "{name}"), `\- \# \(ada\) https\://example.com`; got != want {
+		t.Errorf("got %q, want %q, which formats and links nothing", got, want)
+	}
+}
+
+func TestABlankAnnouncementIsLeftOut(t *testing.T) {
+	h := levels(t)
+	if err := h.SetString("message", " {role} "); err != nil { // no role comes with this level
+		t.Fatal(err)
+	}
+	hasXP(t, h, ada, 95)
+	if r := reacts(t, h, grace, ada); len(r.Messages) != 0 || len(r.Logs) != 0 {
+		t.Errorf("got %+v, want nothing sent and nothing to log", r)
 	}
 }
 
