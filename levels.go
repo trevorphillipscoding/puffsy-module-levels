@@ -103,7 +103,13 @@ var Module = &puffsy.Module{
 		Name:         "members",
 		Indexes:      []puffsy.Index{{Field: "standing", Type: puffsy.StringField}},
 		MemberFields: []string{"member"},
+	}, {
+		// One document with all the reward roles; see rewards.go.
+		Name: rewardsCollection,
 	}},
+	Pages: []puffsy.Page{
+		{Name: "rewards", Title: "Reward roles", Handler: showRewards, Submit: changeRewards},
+	},
 	OnComponent: turnPage,
 }
 

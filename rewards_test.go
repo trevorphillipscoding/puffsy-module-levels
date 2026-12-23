@@ -1,0 +1,151 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/trevorphillipscoding/puffsy-sdk/puffsy"
+	"github.com/trevorphillipscoding/puffsy-sdk/sdktest"
+)
+
+// Roles a Server Admin may make rewards, and one that never is.
+const (
+	bronze puffsy.ID = 301
+	silver puffsy.ID = 302
+	gold   puffsy.ID = 303
+	helper puffsy.ID = 399
+)
+
+// submitReward submits the Reward roles Page's form.
+func submitReward(h *sdktest.Host, level int64, role puffsy.ID) sdktest.SubmitResult {
+	h.AddRole(role)
+	return h.SubmitPage("rewards", "add", map[string]any{"level": level, "role": role})
+}
+
+// rewarding is levels with these rewards, added on the Page.
+func rewarding(t *testing.T, rewards map[int64]puffsy.ID) *sdktest.Host {
+	t.Helper()
+	h := levels(t)
+	for level, role := range rewards {
+		if r := submitReward(h, level, role); r.Err != nil || r.Done == nil {
+			t.Fatalf("adding level %d: got %+v", level, r)
+		}
+	}
+	return h
+}
+
+// pressRemove presses Remove beside a reward on the Page.
+func pressRemove(t *testing.T, h *sdktest.Host, role puffsy.ID) {
+	t.Helper()
+	r := h.SubmitPage("rewards", "remove", nil, sdktest.WithButtonParams(map[string]string{"role": role.String()}))
+	if r.Err != nil || r.Done == nil {
+		t.Fatalf("removing role %d: got %+v", role, r)
+	}
+}
+
+// table is the Reward roles Page's table with this first column, or nil.
+func table(t *testing.T, h *sdktest.Host, column string) *puffsy.TableBlock {
+	t.Helper()
+	p := h.OpenPage("rewards")
+	if p.Err != nil {
+		t.Fatalf("opening Reward roles: %v", p.Err)
+	}
+	for _, b := range p.Blocks {
+		if b.Table != nil && b.Table.Columns[0] == column {
+			return b.Table
+		}
+	}
+	return nil
+}
+
+func TestTheRewardRolesPageListsAddsAndRemoves(t *testing.T) {
+	h := levels(t)
+	if table(t, h, "Level") != nil {
+		t.Fatal("there's a list before there are rewards")
+	}
+	for _, r := range []struct {
+		level int64
+		role  puffsy.ID
+	}{{20, gold}, {5, bronze}, {10, silver}} {
+		if got := submitReward(h, r.level, r.role); got.Err != nil || got.Done == nil {
+			t.Fatalf("adding level %d: got %+v", r.level, got)
+		}
+	}
+	pressRemove(t, h, silver)
+
+	list := table(t, h, "Level")
+	if list == nil || len(list.Rows) != 2 {
+		t.Fatalf("got %+v, want two rewards", list)
+	}
+	for n, want := range []struct {
+		level int64
+		role  puffsy.ID
+	}{{5, bronze}, {20, gold}} {
+		cells := list.Rows[n].Cells
+		if cells[0].Number != want.level || cells[1].Kind != puffsy.CellRole || cells[1].ID != want.role || !cells[2].Button.Destructive {
+			t.Errorf("row %d is %+v, want level %d giving %d with a destructive button", n, cells, want.level, want.role)
+		}
+	}
+}
+
+func TestRewardsThatCantBeAdded(t *testing.T) {
+	h := rewarding(t, map[int64]puffsy.ID{5: bronze})
+	for _, c := range []struct {
+		level   int64
+		role    puffsy.ID
+		field   string
+		problem string
+	}{
+		{0, silver, "level", "Pick a level from 1 to 1,000."},
+		{1001, silver, "level", "Pick a level from 1 to 1,000."},
+		{5, silver, "level", "Level 5 has a reward already. Remove that one first."},
+		{6, bronze, "role", "That role is the reward for level 5 already."},
+		{6, sdktest.DefaultServerID, "role", "Everyone has @everyone already. Pick another role."},
+	} {
+		r := submitReward(h, c.level, c.role)
+		if len(r.Problems) != 1 || r.Problems[0].Field != c.field || r.Problems[0].Message != c.problem {
+			t.Errorf("level %d giving %d: got %+v, want %q", c.level, c.role, r, c.problem)
+		}
+	}
+	if list := table(t, h, "Level"); len(list.Rows) != 1 {
+		t.Errorf("the list is %+v, want only the first reward", list.Rows)
+	}
+}
+
+func TestThereAreAtMost25Rewards(t *testing.T) {
+	h := levels(t)
+	for n := range int64(25) {
+		if r := submitReward(h, n+1, puffsy.ID(500+n)); r.Done == nil {
+			t.Fatalf("reward %d: got %+v", n+1, r)
+		}
+	}
+	if r := submitReward(h, 26, gold); len(r.Problems) != 1 || !strings.Contains(r.Problems[0].Message, "25") {
+		t.Errorf("a 26th reward: got %+v, want it refused", r)
+	}
+	pressRemove(t, h, 500)
+	if r := submitReward(h, 26, gold); r.Done == nil {
+		t.Errorf("after removing one: got %+v, want it added", r)
+	}
+}
+
+// changes are the role changes a run made, as in "+301".
+func changes(r sdktest.Result) []string {
+	var got []string
+	for _, c := range r.RoleChanges {
+		sign := "-"
+		if c.Added {
+			sign = "+"
+		}
+		got = append(got, sign+c.RoleID.String())
+	}
+	slices.Sort(got)
+	return got
+}
+
+func expectChanges(t *testing.T, what string, r sdktest.Result, want ...string) {
+	t.Helper()
+	if got := changes(r); !slices.Equal(got, want) {
+		t.Errorf("%s: role changes %v, want %v", what, got, want)
+	}
+}
