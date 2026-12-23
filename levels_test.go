@@ -666,6 +666,24 @@ func TestXPStandsWhenTheAnnouncementFails(t *testing.T) {
 	}
 }
 
+func TestAnnouncementsPastTheBudgetAreDroppedAndXPStands(t *testing.T) {
+	h := levels(t)
+	set(t, h, "cooldown", 0)
+	for n := range 300 {
+		hasXP(t, h, puffsy.ID(5000+n), 95)
+		if r := chats(t, h, puffsy.ID(5000+n)); len(r.Messages) != 1 {
+			t.Fatalf("announcement %d: got %+v, want it sent", n+1, r)
+		}
+	}
+	hasXP(t, h, ada, 95)
+	if r := chats(t, h, ada); len(r.Messages) != 0 || len(r.Logs) == 0 {
+		t.Errorf("past the Budget: got %+v, want nothing sent and a line logged", r)
+	}
+	if xp := xpOf(t, h, ada); xp < 110 {
+		t.Errorf("ada has %d XP, want what the message earned", xp)
+	}
+}
+
 func TestXPSurvivesSomeoneElseWritingAtTheSameTime(t *testing.T) {
 	h := levels(t)
 	hasXP(t, h, ada, 100)

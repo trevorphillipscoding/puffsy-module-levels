@@ -17,6 +17,10 @@ const (
 	chatMost  = 25
 )
 
+// messages is the Budget of announcements an hour. A Server's first days are
+// the busiest, since everyone reaches the early levels.
+const messages = 300
+
 // roleChanges is the Budget of reward roles given and taken an hour. Swapping
 // one for another takes two.
 const roleChanges = 300
@@ -43,7 +47,7 @@ var Module = &puffsy.Module{
 		}},
 	},
 	Capabilities: []puffsy.Capability{puffsy.SeeMessages, puffsy.SeeMembers, puffsy.SeeVoice, puffsy.SendMessages, puffsy.ManageRoles},
-	Budgets:      puffsy.Budgets{Messages: 120, RoleChanges: roleChanges},
+	Budgets:      puffsy.Budgets{Messages: messages, RoleChanges: roleChanges},
 	Events: puffsy.Events{
 		MessageSend: chatted,
 		ReactionAdd: reacted,
